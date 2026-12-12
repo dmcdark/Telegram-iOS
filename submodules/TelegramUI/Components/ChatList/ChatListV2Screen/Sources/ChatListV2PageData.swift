@@ -32,19 +32,6 @@ struct ChatListV2PageUpdate {
     let isAnimated: Bool
     /// The colour above the first row (`chatListV2ShowsPinnedTopFill`); nil: none.
     let topFillColor: UIColor?
-
-    func row(for index: EngineChatList.Item.Index) -> Int? {
-        if case let .chatList(target) = index {
-            // The database and the unread-prioritized window use different indices for the same chat.
-            return self.chatIndices.firstIndex(where: { rowIndex in
-                guard case let .chatList(chatIndex)? = rowIndex else {
-                    return false
-                }
-                return chatIndex.messageIndex.id.peerId == target.messageIndex.id.peerId
-            })
-        }
-        return self.chatIndices.firstIndex(of: index)
-    }
 }
 
 /// The top rows as the pinned colour above the first row reads them (CLN:3620-3650).
@@ -226,7 +213,7 @@ final class ChatListV2PageData {
                 navigationCount = count
             }
             #endif
-            let view = chatListViewForLocation(chatListLocation: location, location: request.location, account: account, shouldLoadCanMessagePeer: false, prioritizeUnread: true, unreadOnly: request.unreadOnly, navigationCount: navigationCount)
+            let view = chatListViewForLocation(chatListLocation: location, location: request.location, account: account, shouldLoadCanMessagePeer: false, unreadOnly: request.unreadOnly, navigationCount: navigationCount)
             |> map { update -> (ChatListNodeViewUpdate, Request) in
                 return (update, request)
             }

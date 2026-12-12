@@ -2211,12 +2211,6 @@ public final class ChatListNode: ListViewImpl {
         let viewProcessingQueue = self.viewProcessingQueue
         
         let shouldLoadCanMessagePeer: Bool
-        let prioritizeUnread: Bool
-        if case .chatList = mode {
-            prioritizeUnread = true
-        } else {
-            prioritizeUnread = false
-        }
         if case .peers = mode {
             shouldLoadCanMessagePeer = true
         } else {
@@ -2227,7 +2221,7 @@ public final class ChatListNode: ListViewImpl {
         |> distinctUntilChanged
         |> mapToSignal { request -> Signal<(ChatListNodeViewUpdate, ChatListFilter?), NoError> in
             let listLocation = request.location
-            return chatListViewForLocation(chatListLocation: location, location: listLocation, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, prioritizeUnread: prioritizeUnread, unreadOnly: request.unreadOnly)
+            return chatListViewForLocation(chatListLocation: location, location: listLocation, account: context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: request.unreadOnly)
             |> map { update in
                 return (update, listLocation.filter)
             }
@@ -4196,13 +4190,7 @@ public final class ChatListNode: ListViewImpl {
                         shouldLoadCanMessagePeer = false
                     }
                     
-                    let prioritizeUnread: Bool
-                    if case .chatList = self.mode {
-                        prioritizeUnread = true
-                    } else {
-                        prioritizeUnread = false
-                    }
-                    let _ = (chatListViewForLocation(chatListLocation: .chatList(groupId: groupId), location: .initial(count: 10, filter: filter), account: self.context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, prioritizeUnread: prioritizeUnread, unreadOnly: self.isUnreadOnly)
+                    let _ = (chatListViewForLocation(chatListLocation: .chatList(groupId: groupId), location: .initial(count: 10, filter: filter), account: self.context.account, shouldLoadCanMessagePeer: shouldLoadCanMessagePeer, unreadOnly: self.isUnreadOnly)
                     |> take(1)
                     |> deliverOnMainQueue).startStandalone(next: { update in
                         let items = update.list.items

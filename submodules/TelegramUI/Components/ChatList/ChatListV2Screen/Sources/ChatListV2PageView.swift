@@ -332,7 +332,7 @@ final class ChatListV2PageView: UIView {
         // A keyboard step's chat outside the window: scrolled to once a window holds it, dropped when the requested window
         // came without it (an update of the old window in between keeps it).
         if let pendingChatScroll = self.pendingChatScroll {
-            if let row = update.row(for: pendingChatScroll) {
+            if let row = update.chatIndices.firstIndex(of: pendingChatScroll) {
                 self.pendingChatScroll = nil
                 self.scrollAndFlash(row: row)
             } else if !self.data.isRequestPending {
@@ -577,7 +577,7 @@ final class ChatListV2PageView: UIView {
         guard let current = self.data.current else {
             return
         }
-        if let row = current.row(for: index) {
+        if let row = current.chatIndices.firstIndex(of: index) {
             self.scrollAndFlash(row: row)
         } else if self.data.requestWindow(around: index) || self.data.isRequestPending {
             self.pendingChatScroll = index
@@ -670,7 +670,7 @@ final class ChatListV2PageView: UIView {
             guard index < 10, case let .chatList(groupId) = host.location else {
                 return
             }
-            let _ = (chatListViewForLocation(chatListLocation: .chatList(groupId: groupId), location: .initial(count: 10, filter: self.data.filter), account: host.context.account, shouldLoadCanMessagePeer: false, prioritizeUnread: true, unreadOnly: self.data.isUnreadOnly)
+            let _ = (chatListViewForLocation(chatListLocation: .chatList(groupId: groupId), location: .initial(count: 10, filter: self.data.filter), account: host.context.account, shouldLoadCanMessagePeer: false, unreadOnly: self.data.isUnreadOnly)
             |> take(1)
             |> deliverOnMainQueue).startStandalone(next: { [weak self] update in
                 guard let self else {
