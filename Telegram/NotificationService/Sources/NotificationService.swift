@@ -1136,7 +1136,7 @@ private final class NotificationServiceHandler {
 
                     enum Action {
                         case logout
-                        case poll(peerId: PeerId, content: NotificationContent, messageId: MessageId?, reportDelivery: Bool, enableInlineEmoji: Bool)
+                        case poll(peerId: PeerId, content: NotificationContent, messageId: MessageId?, isReaction: Bool, reportDelivery: Bool, enableInlineEmoji: Bool)
                         case pollStories(peerId: PeerId, content: NotificationContent, storyId: Int32, isReaction: Bool)
                         case deleteMessage([MessageId])
                         case readReactions([MessageId])
@@ -1158,7 +1158,7 @@ private final class NotificationServiceHandler {
                             action = .logout
                         case "MESSAGE_MUTED":
                             if let peerId = peerId {
-                                action = .poll(peerId: peerId, content: NotificationContent(isLockedMessage: nil), messageId: nil, reportDelivery: false, enableInlineEmoji: false)
+                                action = .poll(peerId: peerId, content: NotificationContent(isLockedMessage: nil), messageId: nil, isReaction: false, reportDelivery: false, enableInlineEmoji: false)
                             }
                         case "MESSAGE_DELETED":
                             if let peerId = peerId {
@@ -1239,27 +1239,19 @@ private final class NotificationServiceHandler {
                                 messageIdValue = MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: messageId)
                             }
                             
-                            var isReaction = false
-                            if let category = aps["category"] as? String {
+                            let category = aps["category"] as? String
+                            let hasReaction = aps["r"] != nil || aps["react_emoji"] != nil || payloadJson["r"] != nil || payloadJson["react_emoji"] != nil
+                            let isReaction = hasReaction || category == "str"
+                            if let category {
                                 if peerId.isGroupOrChannel && ["r", "m"].contains(category) {
                                     content.category = "g\(category)"
                                 } else {
                                     content.category = category
                                 }
                                 
-                                if aps["r"] != nil || aps["react_emoji"] != nil {
-                                    isReaction = true
-                                    content.category = "t"
-                                } else if payloadJson["r"] != nil || payloadJson["react_emoji"] != nil {
-                                    isReaction = true
+                                if hasReaction {
                                     content.category = "t"
                                 }
-                                
-                                if category == "str" {
-                                    isReaction = true
-                                }
-
-                                let _ = messageId
                             }
                             
                             if let storyId = storyId {
@@ -1355,7 +1347,7 @@ private final class NotificationServiceHandler {
                                 if let _ = aps["_ddie"] {
                                     enableInlineEmoji = false
                                 }
-                                action = .poll(peerId: peerId, content: content, messageId: messageIdValue, reportDelivery: reportDelivery, enableInlineEmoji: enableInlineEmoji)
+                                action = .poll(peerId: peerId, content: content, messageId: messageIdValue, isReaction: isReaction, reportDelivery: reportDelivery, enableInlineEmoji: enableInlineEmoji)
 
                                 // Siri's announce flow asks the intents extension for the message
                                 // behind a delivered notification by the request identifier the
@@ -1506,7 +1498,7 @@ private final class NotificationServiceHandler {
                             let content = NotificationContent(isLockedMessage: nil)
                             updateCurrentContent(content)
                             completed()
-                        case let .poll(peerId, initialContent, messageId, reportDelivery, enableInlineEmoji):
+                        case let .poll(peerId, initialContent, messageId, isReaction, reportDelivery, enableInlineEmoji):
                             Logger.shared.log("NotificationService \(episode)", "Will poll")
                             if let stateManager = strongSelf.stateManager {
                                 let shouldKeepConnection = stateManager.network.shouldKeepConnection
@@ -1530,10 +1522,15 @@ private final class NotificationServiceHandler {
                                 let pollCompleted = Atomic<Bool>(value: false)
                                 let connectionGaveUp = Atomic<Bool>(value: false)
 
-                                let pollCompletion: (NotificationContent, Message?) -> Void = { content, storedMessage in
-                                    var content = content
-
+                                let pollCompletion: (NotificationContent?, Message?) -> Void = { content, storedMessage in
                                     queue.async {
+                                        guard var content else {
+                                            shouldKeepConnection.set(.single(false))
+                                            updateCurrentContent(NotificationContent(isLockedMessage: nil))
+                                            completed()
+                                            return
+                                        }
+
                                         guard let strongSelf = self, let stateManager = strongSelf.stateManager else {
                                             let content = NotificationContent(isLockedMessage: isLockedMessage)
                                             updateCurrentContent(content)
@@ -2062,9 +2059,9 @@ private final class NotificationServiceHandler {
                                     })
                                 }
 
-                                let pollWithUpdatedContent: Signal<(NotificationContent, Message?), NoError>
+                                let pollWithUpdatedContent: Signal<(NotificationContent?, Message?), NoError>
                                 if interactionAuthorId != nil || messageId != nil {
-                                    pollWithUpdatedContent = stateManager.postbox.transaction { transaction -> (NotificationContent, Message?) in
+                                    pollWithUpdatedContent = stateManager.postbox.transaction { transaction -> (NotificationContent?, Message?) in
                                         var content = initialContent
                                         
                                         if let interactionAuthorId = interactionAuthorId {
@@ -2117,14 +2114,21 @@ private final class NotificationServiceHandler {
                                     }
                                     |> then(
                                         pollSignal
-                                        |> map { _ -> (NotificationContent, Message?) in }
+                                        |> map { _ -> (NotificationContent?, Message?) in }
                                     )
                                     |> takeLast
-                                    |> mapToSignal { content, _ -> Signal<(NotificationContent, Message?), NoError> in
-                                        return stateManager.postbox.transaction { transaction -> (NotificationContent, Message?) in
+                                    |> mapToSignal { content, _ -> Signal<(NotificationContent?, Message?), NoError> in
+                                        return stateManager.postbox.transaction { transaction -> (NotificationContent?, Message?) in
                                             var content = content
                                             
                                             let storedMessage = messageId.flatMap(transaction.getMessage)
+                                            // A reaction can reference our outgoing post and still need to notify.
+                                            if !isReaction, let message = storedMessage, !message.flags.contains(.Incoming), !message.flags.contains(.WasScheduled),
+                                               let channel = transaction.getPeer(message.id.peerId) as? TelegramChannel, case .broadcast = channel.info {
+                                                Logger.shared.log("NotificationService \(episode)", "Skipping notification for an outgoing channel post")
+                                                return (nil, nil)
+                                            }
+
                                             if let message = storedMessage, !message.containsSecretMedia, !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
                                                 if enableInlineEmoji, let author = message.author {
                                                     let authorTitle = author.debugDisplayTitle
@@ -2165,7 +2169,7 @@ private final class NotificationServiceHandler {
                                     }
                                 } else {
                                     pollWithUpdatedContent = pollSignal
-                                    |> map { _ -> (NotificationContent, Message?) in }
+                                    |> map { _ -> (NotificationContent?, Message?) in }
                                 }
                                 
                                 let reportDeliverySignal: Signal<Bool, NoError>
@@ -2180,13 +2184,13 @@ private final class NotificationServiceHandler {
                                     reportDeliverySignal = .single(true)
                                 }
 
-                                var updatedContent = initialContent
+                                var updatedContent: NotificationContent? = initialContent
                                 var updatedMessage: Message?
                                 // The link is stored before any network work so the deadline and
                                 // payload-only fallbacks, which still deliver this notification, find
                                 // it committed; `then` keeps the fetch behind it.
                                 let linkedPollWithUpdatedContent = (recordNotificationLink
-                                |> map { _ -> (NotificationContent, Message?) in })
+                                |> map { _ -> (NotificationContent?, Message?) in })
                                 |> then(pollWithUpdatedContent)
 
                                 strongSelf.pollDisposable.set(combineLatest(linkedPollWithUpdatedContent, reportDeliverySignal).start(next: { contentAndMessage, _ in

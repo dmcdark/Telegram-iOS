@@ -38,6 +38,8 @@ class BazelCommandLine:
         )
         self.bazel = bazel
         self.bazel_user_root = bazel_user_root
+        self.xcode_path = run_executable_with_output('xcode-select', ['-p']).strip()
+        self.xcode_build = run_executable_with_output('xcodebuild', ['-version']).strip().splitlines()[-1].split()[-1]
         self.lock = False
         self.remote_cache = None
         self.cache_dir = None
@@ -58,6 +60,12 @@ class BazelCommandLine:
         self.watch_provisioning_profile = None
 
         self.common_args = [
+            # Invalidate Apple toolchain discovery when Xcode is replaced in place.
+            # https://github.com/bazelbuild/rules_apple/blob/main/doc/common_info.md#xcode-version-selection-and-invalidation
+            '--xcode_version={}'.format(self.build_environment.xcode_version),
+            '--repo_env=DEVELOPER_DIR={}'.format(self.xcode_path),
+            '--repo_env=XCODE_VERSION={}'.format(self.xcode_build),
+
             # https://docs.bazel.build/versions/master/command-line-reference.html
             # Ask bazel to print the actual resolved command line options.
             '--announce_rc',
@@ -214,7 +222,8 @@ class BazelCommandLine:
         self.watch_provisioning_profile = provisioning_profile
 
     def get_startup_bazel_arguments(self):
-        combined_arguments = []
+        # Restart the server's in-memory Xcode cache even if the app path is unchanged.
+        combined_arguments = ['--host_jvm_args=-Xdock:name={}:{}'.format(self.xcode_path, self.xcode_build)]
         if self.bazel_user_root is not None:
             combined_arguments += ['--output_user_root={}'.format(self.bazel_user_root)]
         return combined_arguments
