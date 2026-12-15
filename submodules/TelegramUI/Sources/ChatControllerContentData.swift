@@ -955,8 +955,6 @@ extension ChatControllerImpl {
                     var botMenuButton: BotMenuButton = .commands
                     var currentSendAsPeerId: PeerId?
                     var autoremoveTimeout: Int32?
-                    var copyProtectionEnabled: Bool = false
-                    var myCopyProtectionEnabled: Bool = false
                     var hasBirthdayToday = false
                     var peerVerification: PeerVerification?
                     if let peer = peerView.peers[peerView.peerId] {
@@ -966,12 +964,6 @@ extension ChatControllerImpl {
                             } else if let cachedChannelData = peerView.cachedData as? CachedChannelData {
                                 peerVerification = cachedChannelData.verification
                             }
-                        }
-                        if let cachedUserData = peerView.cachedData as? CachedUserData {
-                            copyProtectionEnabled = cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)
-                            myCopyProtectionEnabled = cachedUserData.flags.contains(.myCopyProtectionEnabled)
-                        } else {
-                            copyProtectionEnabled = peer.isCopyProtectionEnabled
                         }
                         if let cachedGroupData = peerView.cachedData as? CachedGroupData {
                             if !cachedGroupData.botInfos.isEmpty {
@@ -1088,8 +1080,6 @@ extension ChatControllerImpl {
                     strongSelf.state.canStopIncomingStreamingMessage = canStopIncomingStreamingMessage
                     strongSelf.state.autoremoveTimeout = autoremoveTimeout
                     strongSelf.state.currentSendAsPeerId = currentSendAsPeerId
-                    strongSelf.state.copyProtectionEnabled = copyProtectionEnabled
-                    strongSelf.state.myCopyProtectionEnabled = myCopyProtectionEnabled
                     strongSelf.state.hasSearchTags = hasSearchTags
                     strongSelf.state.isPremiumRequiredForMessaging = isPremiumRequiredForMessaging
                     strongSelf.state.sendPaidMessageStars = sendPaidMessageStars
@@ -1469,7 +1459,6 @@ extension ChatControllerImpl {
                         
                     var renderedPeer: RenderedPeer?
                     var contactStatus: ChatContactStatus?
-                    var copyProtectionEnabled = false
                     var businessIntro: TelegramBusinessIntro?
                     var sendPaidMessageStars: StarsAmount?
                     var gramAddress: String?
@@ -1477,7 +1466,6 @@ extension ChatControllerImpl {
                     var disallowedGifts: TelegramDisallowedGifts?
                     var isManagedBot = false
                     if let peer = peerView.peers[peerView.peerId] {
-                        copyProtectionEnabled = peer.isCopyProtectionEnabled
                         if let cachedData = peerView.cachedData as? CachedUserData {
                             isManagedBot = cachedData.botManagerId != nil
                             gramAddress = cachedData.gramAddress
@@ -1803,7 +1791,6 @@ extension ChatControllerImpl {
                         strongSelf.state.explicitelyCanPinMessages = explicitelyCanPinMessages
                         strongSelf.state.hasScheduledMessages = hasScheduledMessages
                         strongSelf.state.currentSendAsPeerId = currentSendAsPeerId
-                        strongSelf.state.copyProtectionEnabled = copyProtectionEnabled
                         strongSelf.state.hasSearchTags = hasSearchTags
                         strongSelf.state.isPremiumRequiredForMessaging = isPremiumRequiredForMessaging
                         strongSelf.state.hasSavedChats = hasSavedChats

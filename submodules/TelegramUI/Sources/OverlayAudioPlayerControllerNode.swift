@@ -81,7 +81,6 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     private var savedIds: Set<Int64>?
     private var peer: EnginePeer?
     
-    private var copyProtectionEnabled = false
         
     init(
         context: AccountContext,
@@ -538,24 +537,6 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             }
         })
         
-        let copyProtectionEnabled: Signal<Bool, NoError>
-        if case let .peer(peerId) = self.chatLocation {
-            if let playlistLocation = self.playlistLocation as? PeerMessagesPlaylistLocation, case .savedMusic = playlistLocation {
-                copyProtectionEnabled = .single(false)
-            } else if peerId.namespace == Namespaces.Peer.CloudUser {
-                copyProtectionEnabled = context.engine.data.subscribe(
-                    TelegramEngine.EngineData.Item.Peer.CopyProtectionEnabled(id: peerId),
-                    TelegramEngine.EngineData.Item.Peer.MyCopyProtectionEnabled(id: peerId)
-                ) |> map { copyProtectionEnabled, myCopyProtectionEnabled in
-                    return copyProtectionEnabled || myCopyProtectionEnabled
-                }
-            } else {
-                copyProtectionEnabled = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.CopyProtectionEnabled(id: peerId))
-            }
-        } else {
-            copyProtectionEnabled = .single(false)
-        }
-        
         let peer: Signal<EnginePeer?, NoError>
         if let playlistLocation = self.playlistLocation as? PeerMessagesPlaylistLocation, case let .savedMusic(savedMusicContext, _, _) = playlistLocation {
             peer = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: savedMusicContext.peerId))
@@ -566,17 +547,15 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
         self.dataDisposable = combineLatest(
             queue: Queue.mainQueue(),
             context.engine.peers.savedMusicIds(),
-            copyProtectionEnabled,
             peer
-        ).start(next: { [weak self] savedIds, copyProtectionEnabled, peer in
+        ).start(next: { [weak self] savedIds, peer in
             guard let self else {
                 return
             }
             let isFirstTime = self.savedIds == nil
             self.savedIds = savedIds
             self.savedIdsPromise.set(.single(savedIds))
-            self.copyProtectionEnabled = copyProtectionEnabled
-            self.controlsNode.forceCopyProtected.set(copyProtectionEnabled)
+            self.controlsNode.forceCopyProtected.set(false)
             self.peer = peer
             
             let transition: ContainedViewLayoutTransition = isFirstTime ? .immediate : .animated(duration: 0.5, curve: .spring)
@@ -871,9 +850,6 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
     }
     
     private var isSaved: Bool? {
-        if self .copyProtectionEnabled {
-            return nil
-        }
         if case let .peer(peerId) = self.chatLocation, peerId.namespace == Namespaces.Peer.SecretChat {
             return nil
         }

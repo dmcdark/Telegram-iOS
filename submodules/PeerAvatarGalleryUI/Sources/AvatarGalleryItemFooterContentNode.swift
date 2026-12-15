@@ -63,19 +63,15 @@ final class AvatarGalleryItemFooterContentNode: GalleryFooterContentNode {
     func setEntry(_ entry: AvatarGalleryEntry, content: AvatarGalleryItemFooterContent) {
         var typeText: String?
         var buttonText: String?
-        var canShare = true
+        let canShare = true
         switch entry {
-            case let .image(_, _, _, videoRepresentations, peer, _, _, _, _, _, _, _):
+            case let .image(_, _, _, videoRepresentations, _, _, _, _, _, _, _, _):
                 if (!videoRepresentations.isEmpty) {
                     typeText = self.strings.ProfilePhoto_MainVideo
                     buttonText = self.strings.ProfilePhoto_SetMainVideo
                 } else {
                     typeText = self.strings.ProfilePhoto_MainPhoto
                     buttonText = self.strings.ProfilePhoto_SetMainPhoto
-                }
-            
-                if let peer = peer {
-                    canShare = !peer.isCopyProtectionEnabled
                 }
             default:
                 break

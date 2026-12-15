@@ -68,14 +68,15 @@ func saveMediaToFiles(context: AccountContext, fileReference: FileMediaReference
             break
         case let .data(data):
             if data.isComplete {
-                var symlinkPath = data.path + ".mp3"
+                let defaultExtension = fileReference.media.isVoice ? "ogg" : "mp3"
+                var symlinkPath = data.path + "." + defaultExtension
                 try? FileManager.default.removeItem(atPath: symlinkPath)
                 let _ = try? FileManager.default.linkItem(atPath: data.path, toPath: symlinkPath)
                 
                 let audioUrl = URL(fileURLWithPath: symlinkPath)
                 let audioAsset = AVURLAsset(url: audioUrl)
                 
-                var fileExtension = "mp3"
+                var fileExtension = defaultExtension
                 if let filename = fileReference.media.fileName {
                     if let value = sanitizedFileNameComponent((filename as NSString).pathExtension) {
                         fileExtension = value

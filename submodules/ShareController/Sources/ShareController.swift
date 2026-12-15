@@ -1031,6 +1031,10 @@ public final class ShareController: ViewController {
                             
                             if let restrictedText = restrictedText {
                                 collectableItems.append(CollectableExternalShareItem(url: url, text: restrictedText, author: authorPeerId, timestamp: message.timestamp, mediaReference: nil))
+                            } else if message.paidContent != nil {
+                                for (index, media) in message.mediaForExport.enumerated() {
+                                    collectableItems.append(CollectableExternalShareItem(url: index == 0 ? url : nil, text: index == 0 ? message.text : "", author: authorPeerId, timestamp: message.timestamp, mediaReference: AnyMediaReference.message(message: MessageReference(message), media: media)))
+                                }
                             } else {
                                 collectableItems.append(CollectableExternalShareItem(url: url, text: message.text, author: authorPeerId, timestamp: message.timestamp, mediaReference: selectedMedia.flatMap({ AnyMediaReference.message(message: MessageReference(message), media: $0) })))
                             }
@@ -2399,11 +2403,9 @@ public final class ShareController: ViewController {
         }
         let context = accountContext.context
         
-        let signals: [Signal<Float, NoError>] = messages.compactMap { message -> Signal<Float, NoError>? in
-            if let media = message.effectiveMedia.first {
+        let signals: [Signal<Float, NoError>] = messages.flatMap { message in
+            message.mediaForExport.map { media in
                 return SaveToCameraRoll.saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: media))
-            } else {
-                return nil
             }
         }
         if !signals.isEmpty {

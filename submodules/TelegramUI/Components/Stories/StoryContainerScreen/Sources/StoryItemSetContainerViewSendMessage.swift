@@ -1302,40 +1302,7 @@ final class StoryItemSetContainerSendMessage: @unchecked(Sendable) {
             return
         }
 
-        if focusedItem.storyItem.isForwardingDisabled {
-            let presentationData = component.context.sharedContext.currentPresentationData.with({ $0 }).withUpdated(theme: component.theme)
-            let actionSheet = ActionSheetController(presentationData: presentationData)
-
-            actionSheet.setItemGroups([
-                ActionSheetItemGroup(items: [
-                    ActionSheetButtonItem(title: presentationData.strings.Story_Context_CopyLink, color: .accent, action: { [weak self, weak view, weak actionSheet] in
-                        actionSheet?.dismissAnimated()
-
-                        guard let self, let view else {
-                            return
-                        }
-                        self.performCopyLinkAction(view: view)
-                    })
-                ]),
-                ActionSheetItemGroup(items: [
-                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak actionSheet] in
-                        actionSheet?.dismissAnimated()
-                    })
-                ])
-            ])
-
-            actionSheet.dismissed = { [weak self, weak view] _ in
-                guard let self, let view else {
-                    return
-                }
-                self.actionSheet = nil
-                view.updateIsProgressPaused()
-            }
-            self.actionSheet = actionSheet
-            view.updateIsProgressPaused()
-
-            component.presentController(actionSheet, nil)
-        } else {
+        do {
             var preferredAction: ShareControllerPreferredAction?
             if focusedItem.storyItem.isPublic && !component.slice.effectivePeer.isService {
                 preferredAction = .custom(action: ShareControllerAction(title: component.strings.Story_Context_CopyLink, action: {

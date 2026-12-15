@@ -536,15 +536,8 @@ public extension Message {
     }
     
     func isCopyProtected() -> Bool {
-        if self.flags.contains(.CopyProtected) {
-            return true
-        } else if let group = self.peers[self.id.peerId] as? TelegramGroup, group.flags.contains(.copyProtectionEnabled) {
-            return true
-        } else if let channel = self.peers[self.id.peerId] as? TelegramChannel, channel.flags.contains(.copyProtectionEnabled) {
-            return true
-        } else {
-            return false
-        }
+        // Keep server flags intact while allowing local copy and forward actions.
+        return false
     }
     
     func isSensitiveContent(platform: String, contentSettings: ContentSettings) -> Bool {
@@ -742,6 +735,19 @@ public extension Message {
         return nil
     }
     
+    /// Only full attachments can be exported. Never substitute a paid preview.
+    var mediaForExport: [Media] {
+        if let paidContent = self.paidContent {
+            return paidContent.extendedMedia.compactMap { item in
+                guard case let .full(media) = item else {
+                    return nil
+                }
+                return media
+            }
+        }
+        return Array(self.effectiveMedia.prefix(1))
+    }
+
     var paidContent: TelegramMediaPaidContent? {
         return self.media.first(where: { $0 is TelegramMediaPaidContent }) as? TelegramMediaPaidContent
     }

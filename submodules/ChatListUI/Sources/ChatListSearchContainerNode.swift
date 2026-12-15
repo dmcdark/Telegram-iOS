@@ -1334,9 +1334,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
                             })
                         })))
                         
-                        if let peer = message.peers[message.id.peerId], peer.isCopyProtectionEnabled {
-                            
-                        } else {
+                        if !message._asMessage().isCopyProtected() {
                             items.append(.action(ContextMenuActionItem(text: strings.Conversation_ContextMenuForward, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { c, f in
                                 c?.dismiss(completion: {
                                     if let strongSelf = self {

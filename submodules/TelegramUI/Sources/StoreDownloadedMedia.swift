@@ -65,15 +65,14 @@ private final class DownloadedMediaStoreContext {
             resource = file.resource
         }
         if let resource = resource {
-            self.disposable = (postbox.transaction { transaction -> (MediaAutoSaveSettings, EnginePeer?, CachedPeerData?) in
+            self.disposable = (postbox.transaction { transaction -> (MediaAutoSaveSettings, EnginePeer?) in
                 let peer = transaction.getPeer(peerId).flatMap(EnginePeer.init)
-                let cachedData = transaction.getPeerCachedData(peerId: peerId)
                 guard let entry = transaction.getPreferencesEntry(key: ApplicationSpecificPreferencesKeys.mediaAutoSaveSettings)?.get(MediaAutoSaveSettings.self) else {
-                    return (.default, peer, cachedData)
+                    return (.default, peer)
                 }
-                return (entry, peer, cachedData)
+                return (entry, peer)
             }
-            |> map { storeSettings, peer, cachedData -> Bool in
+            |> map { storeSettings, peer -> Bool in
                 guard let peer = peer else {
                     return false
                 }
@@ -85,19 +84,12 @@ private final class DownloadedMediaStoreContext {
                     let peerTypeValue: MediaAutoSaveSettings.PeerType
                     switch peer {
                     case .user:
-                        if let cachedUserData = cachedData as? CachedUserData, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {
-                            return false
-                        }
                         peerTypeValue = .users
                     case .secretChat, .community:
                         return false
                     case .legacyGroup:
                         peerTypeValue = .groups
                     case let .channel(channel):
-                        if channel.flags.contains(.copyProtectionEnabled) {
-                            return false
-                        }
-                        
                         if case .broadcast = channel.info {
                             peerTypeValue = .channels
                         } else {

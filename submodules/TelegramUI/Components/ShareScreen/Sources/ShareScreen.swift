@@ -701,7 +701,7 @@ public final class ShareScreen: ViewControllerComponentContainer {
             references.append((.other, reference))
         case let .messages(messages):
             for message in messages {
-                if let media = message.effectiveMedia.first {
+                for media in message.mediaForExport {
                     references.append((.peer(message.id.peerId), .message(message: MessageReference(message), media: media)))
                 }
             }

@@ -2284,7 +2284,7 @@ public final class PeerInfoStoryPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScr
             }
             
             if !strongSelf.canManageStories {
-                if !storyItem.story.isForwardingDisabled, case .everyone = storyItem.story.privacy?.base {
+                if case .everyone = storyItem.story.privacy?.base {
                 } else {
                     return false
                 }
@@ -2819,7 +2819,7 @@ public final class PeerInfoStoryPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScr
             })))
         }
         
-        if !item.isForwardingDisabled, case .everyone = item.privacy?.base {
+        if case .everyone = item.privacy?.base {
             items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.StoryList_ItemAction_Forward, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor) }, action: { [weak self] c, _ in
                 c?.dismiss(completion: {
                     guard let self, case let .peer(peerId, _, _) = self.scope else {

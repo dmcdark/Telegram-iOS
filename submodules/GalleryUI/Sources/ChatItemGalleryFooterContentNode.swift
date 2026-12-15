@@ -882,7 +882,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
         }
         var canFullscreen = false
         var canDelete: Bool
-        var canShare = !message.containsSecretMedia && !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
+        var canShare = !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
                 
         var canEdit = false
         var isImage = false
@@ -962,7 +962,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
             canEdit = false
         }
         
-        if message.isCopyProtected() || peerIsCopyProtected || message.paidContent != nil {
+        if message.isCopyProtected() || peerIsCopyProtected || (message.paidContent != nil && selectedMediaForMessage(message: message, mediaSubject: mediaSubject) == nil) {
             canShare = false
             canEdit = false
         }
@@ -1854,7 +1854,13 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
                         var subject: ShareControllerSubject = ShareControllerSubject.messages(messages.map { $0._asMessage() })
                         
                         var media = messages[0].media.first
-                        if let poll = media as? TelegramMediaPoll {
+                        if media is TelegramMediaPaidContent {
+                            media = selectedMediaForMessage(message: currentMessage, mediaSubject: strongSelf.mediaSubject)
+                            if media is TelegramMediaImage {
+                                preferredAction = .saveToCameraRoll
+                                actionCompletionText = strongSelf.presentationData.strings.Gallery_ImageSaved
+                            }
+                        } else if let poll = media as? TelegramMediaPoll {
                             switch strongSelf.mediaSubject {
                             case .pollDescription:
                                 media = poll.attachedMedia
@@ -1954,7 +1960,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
                         
                         var hasExternalShare = true
                         for media in currentMessage.media {
-                            if let _ = media as? TelegramMediaPaidContent {
+                            if media is TelegramMediaPaidContent, currentMessage.mediaForExport.isEmpty {
                                 hasExternalShare = false
                                 break
                             } else if let invoice = media as? TelegramMediaInvoice, let _ = invoice.extendedMedia {

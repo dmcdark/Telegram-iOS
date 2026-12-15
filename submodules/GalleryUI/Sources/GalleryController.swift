@@ -13,7 +13,6 @@ import AccountContext
 import TelegramUniversalVideoContent
 import WebsiteType
 import OpenInExternalAppUI
-import ScreenCaptureDetection
 import UndoUI
 import TranslateUI
 import UrlWhitelist
@@ -784,7 +783,6 @@ public class GalleryController: ViewController, StandalonePresentableController,
     
     private let updateVisibleDisposable = MetaDisposable()
     
-    private var screenCaptureEventsDisposable: Disposable?
     
     private let generateStoreAfterDownload: ((Message, TelegramMediaFile) -> (() -> Void)?)?
     
@@ -875,11 +873,6 @@ public class GalleryController: ViewController, StandalonePresentableController,
                 message = context.account.postbox.transaction { transaction -> (Message, Bool)? in
                     guard let message = transaction.getMessage(messageId) else {
                         return nil
-                    }
-                    if let peer = message.peers[message.id.peerId] as? TelegramGroup, let migrationPeerId = peer.migrationReference?.peerId, let migrationPeer = transaction.getPeer(migrationPeerId) {
-                        return (message, migrationPeer.isCopyProtectionEnabled)
-                    } else if let peer = message.peers[message.id.peerId] as? TelegramUser, let cachedUserData = transaction.getPeerCachedData(peerId: peer.id) as? CachedUserData {
-                        return (message, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled))
                     }
                     return (message, false)
                 }
@@ -1454,20 +1447,6 @@ public class GalleryController: ViewController, StandalonePresentableController,
         self.blocksBackgroundWhenInOverlay = true
         self.acceptsFocusWhenInOverlay = true
         self.isOpaqueWhenInOverlay = true
-        
-        switch source {
-        case let .peerMessagesAtId(id, _, _, _):
-            if id.peerId.namespace == Namespaces.Peer.SecretChat {
-                self.screenCaptureEventsDisposable = (screenCaptureEvents()
-                |> deliverOnMainQueue).start(next: { [weak self] _ in
-                    if let strongSelf = self, strongSelf.traceVisibility() {
-                        let _ = strongSelf.context.engine.messages.addSecretChatMessageScreenshot(peerId: id.peerId).start()
-                    }
-                }).strict()
-            }
-        default:
-            break
-        }
     }
     
     required init(coder aDecoder: NSCoder) {
@@ -1486,7 +1465,6 @@ public class GalleryController: ViewController, StandalonePresentableController,
             self.context.sharedContext.mediaManager.galleryHiddenMediaManager.removeSource(hiddenMediaManagerIndex)
         }
         self.updateVisibleDisposable.dispose()
-        self.screenCaptureEventsDisposable?.dispose()
     }
     
     @objc private func donePressed() {
