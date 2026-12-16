@@ -1795,8 +1795,20 @@ plist_fragment(
     )
 )
 
+plist_fragment(
+    name = "NotificationServiceExtensionEntitlements",
+    extension = "entitlements",
+    template = """
+<key>com.apple.security.application-groups</key>
+<array>
+    <string>group.{telegram_bundle_id}</string>
+</array>
+""".format(telegram_bundle_id = telegram_bundle_id) + official_notification_filtering_fragment,
+)
+
 ios_extension(
     name = "NotificationServiceExtension" + notificationServiceExtensionVersion,
+    entitlements = ":NotificationServiceExtensionEntitlements.entitlements" if telegram_bundle_id == "com.qinsbro.telegram" else None,
     bundle_id = "{telegram_bundle_id}.NotificationService".format(
         telegram_bundle_id = telegram_bundle_id,
     ),
