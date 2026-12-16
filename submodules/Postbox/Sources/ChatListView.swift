@@ -1,59 +1,13 @@
 import Foundation
 
-public struct ChatListEntryMessageTagSummaryKey: Hashable {
-    public var tag: MessageTags
-    public var actionType: PendingMessageActionType
-    
-    public init(tag: MessageTags, actionType: PendingMessageActionType) {
-        self.tag = tag
-        self.actionType = actionType
-    }
-}
-
-public struct ChatListEntryMessageTagSummaryComponent: Equatable {
-    public let namespace: MessageId.Namespace
-    
-    public init(namespace: MessageId.Namespace) {
-        self.namespace = namespace
-    }
-}
-
-public struct ChatListEntryPendingMessageActionsSummaryComponent: Equatable {
-    public let namespace: MessageId.Namespace
-    
-    public init(namespace: MessageId.Namespace) {
-        self.namespace = namespace
-    }
-}
-
+/// What a chat list's (or thread index's) entries carry beside their messages.
 public struct ChatListEntrySummaryComponents: Equatable {
-    public struct Component: Equatable {
-        public let tagSummary: ChatListEntryMessageTagSummaryComponent?
-        public let actionsSummary: ChatListEntryPendingMessageActionsSummaryComponent?
-        
-        public init(tagSummary: ChatListEntryMessageTagSummaryComponent? = nil, actionsSummary: ChatListEntryPendingMessageActionsSummaryComponent? = nil) {
-            self.tagSummary = tagSummary
-            self.actionsSummary = actionsSummary
-        }
-    }
-    public var components: [ChatListEntryMessageTagSummaryKey: Component]
-    
-    public init(components: [ChatListEntryMessageTagSummaryKey: Component] = [:]) {
-        self.components = components
-    }
-}
+    /// The counter kinds each entry carries (`messageCounters`): the chat's keys in a chat list, the thread's in a thread
+    /// index.
+    public var counterKinds: MessageCounterKind
 
-public struct ChatListMessageTagSummaryInfo: Equatable {
-    public let tagSummaryCount: Int32?
-    public let actionsSummaryCount: Int32?
-    
-    public init(tagSummaryCount: Int32? = nil, actionsSummaryCount: Int32? = nil) {
-        self.tagSummaryCount = tagSummaryCount
-        self.actionsSummaryCount = actionsSummaryCount
-    }
-    
-    public static func ==(lhs: ChatListMessageTagSummaryInfo, rhs: ChatListMessageTagSummaryInfo) -> Bool {
-        return lhs.tagSummaryCount == rhs.tagSummaryCount && lhs.actionsSummaryCount == rhs.actionsSummaryCount
+    public init(counterKinds: MessageCounterKind = []) {
+        self.counterKinds = counterKinds
     }
 }
 
@@ -134,7 +88,8 @@ public enum ChatListEntry: Comparable {
         public var embeddedInterfaceState: StoredPeerChatInterfaceState?
         public var renderedPeer: RenderedPeer
         public var presence: PeerPresence?
-        public var summaryInfo: [ChatListEntryMessageTagSummaryKey: ChatListMessageTagSummaryInfo]
+        /// The chat's counter keys of the view's `counterKinds` that have stats.
+        public var messageCounters: [MessageCounterKind: MessageCounterStats]
         public var forumTopicData: ChatListForumTopicData?
         public var topForumTopics: [ChatListForumTopicData]
         public var hasFailed: Bool
@@ -151,7 +106,7 @@ public enum ChatListEntry: Comparable {
             embeddedInterfaceState: StoredPeerChatInterfaceState?,
             renderedPeer: RenderedPeer,
             presence: PeerPresence?,
-            summaryInfo: [ChatListEntryMessageTagSummaryKey: ChatListMessageTagSummaryInfo],
+            messageCounters: [MessageCounterKind: MessageCounterStats],
             forumTopicData: ChatListForumTopicData?,
             topForumTopics: [ChatListForumTopicData],
             hasFailed: Bool,
@@ -167,7 +122,7 @@ public enum ChatListEntry: Comparable {
             self.embeddedInterfaceState = embeddedInterfaceState
             self.renderedPeer = renderedPeer
             self.presence = presence
-            self.summaryInfo = summaryInfo
+            self.messageCounters = messageCounters
             self.forumTopicData = forumTopicData
             self.topForumTopics = topForumTopics
             self.hasFailed = hasFailed
@@ -215,7 +170,7 @@ public enum ChatListEntry: Comparable {
             } else if (lhs.presence != nil) != (rhs.presence != nil) {
                 return false
             }
-            if lhs.summaryInfo != rhs.summaryInfo {
+            if lhs.messageCounters != rhs.messageCounters {
                 return false
             }
             if lhs.forumTopicData != rhs.forumTopicData {
@@ -324,7 +279,7 @@ enum MutableChatListEntry: Equatable {
         var embeddedInterfaceState: StoredPeerChatInterfaceState?
         var renderedPeer: RenderedPeer
         var presence: PeerPresence?
-        var tagSummaryInfo: [ChatListEntryMessageTagSummaryKey: ChatListMessageTagSummaryInfo]
+        var messageCounters: [MessageCounterKind: MessageCounterStats]
         var forumTopicData: ChatListForumTopicData?
         var topForumTopics: [ChatListForumTopicData]
         var hasFailedMessages: Bool
@@ -343,7 +298,7 @@ enum MutableChatListEntry: Equatable {
             embeddedInterfaceState: StoredPeerChatInterfaceState?,
             renderedPeer: RenderedPeer,
             presence: PeerPresence?,
-            tagSummaryInfo: [ChatListEntryMessageTagSummaryKey : ChatListMessageTagSummaryInfo],
+            messageCounters: [MessageCounterKind: MessageCounterStats],
             forumTopicData: ChatListForumTopicData?,
             topForumTopics: [ChatListForumTopicData],
             hasFailedMessages: Bool,
@@ -361,7 +316,7 @@ enum MutableChatListEntry: Equatable {
             self.embeddedInterfaceState = embeddedInterfaceState
             self.renderedPeer = renderedPeer
             self.presence = presence
-            self.tagSummaryInfo = tagSummaryInfo
+            self.messageCounters = messageCounters
             self.forumTopicData = forumTopicData
             self.topForumTopics = topForumTopics
             self.hasFailedMessages = hasFailedMessages
@@ -444,24 +399,25 @@ private enum ChatListEntryType {
 }
 
 public struct ChatListFilterPredicate {
-    public var prioritizeUnread: Bool = false
     public var includePeerIds: Set<PeerId>
     public var excludePeerIds: Set<PeerId>
     public var pinnedPeerIds: [PeerId]
-    public var messageTagSummary: ChatListMessageTagSummaryResultCalculation?
+    /// The counter `include`'s last argument tests: whether the chat's key of this kind counts any message (nil without
+    /// a kind).
+    public var messageCounterKind: MessageCounterKind?
     public var includeAdditionalPeerGroupIds: [PeerGroupId]
     public var include: (Peer, Bool, Bool, Bool, Bool?) -> Bool
-    
-    public init(includePeerIds: Set<PeerId>, excludePeerIds: Set<PeerId>, pinnedPeerIds: [PeerId], messageTagSummary: ChatListMessageTagSummaryResultCalculation?, includeAdditionalPeerGroupIds: [PeerGroupId], include: @escaping (Peer, Bool, Bool, Bool, Bool?) -> Bool) {
+
+    public init(includePeerIds: Set<PeerId>, excludePeerIds: Set<PeerId>, pinnedPeerIds: [PeerId], messageCounterKind: MessageCounterKind?, includeAdditionalPeerGroupIds: [PeerGroupId], include: @escaping (Peer, Bool, Bool, Bool, Bool?) -> Bool) {
         self.includePeerIds = includePeerIds
         self.excludePeerIds = excludePeerIds
         self.pinnedPeerIds = pinnedPeerIds
-        self.messageTagSummary = messageTagSummary
+        self.messageCounterKind = messageCounterKind
         self.includeAdditionalPeerGroupIds = includeAdditionalPeerGroupIds
         self.include = include
     }
     
-    public func includes(peer: Peer, groupId: PeerGroupId, isRemovedFromTotalUnreadCount: Bool, isUnread: Bool, isContact: Bool, messageTagSummaryResult: Bool?) -> Bool {
+    public func includes(peer: Peer, groupId: PeerGroupId, isRemovedFromTotalUnreadCount: Bool, isUnread: Bool, isContact: Bool, messageCounterResult: Bool?) -> Bool {
         if self.pinnedPeerIds.contains(peer.id) {
             return false
         }
@@ -482,7 +438,7 @@ public struct ChatListFilterPredicate {
                 return false
             }
         }
-        return self.include(peer, isRemovedFromTotalUnreadCount, isUnread, isContact, messageTagSummaryResult)
+        return self.include(peer, isRemovedFromTotalUnreadCount, isUnread, isContact, messageCounterResult)
     }
 }
 
@@ -608,6 +564,7 @@ final class MutableChatListView {
     init(postbox: PostboxImpl, currentTransaction: Transaction, groupId: PeerGroupId, filterPredicate: ChatListFilterPredicate?, aroundIndex: ChatListIndex, count: Int, summaryComponents: ChatListEntrySummaryComponents, extractCachedData: ((CachedPeerData) -> AnyHashable?)?, accountPeerId: PeerId?) {
         self.groupId = groupId
         self.filterPredicate = filterPredicate
+        self.aroundIndex = aroundIndex
         self.summaryComponents = summaryComponents
         self.extractCachedData = extractCachedData
         self.accountPeerId = accountPeerId
@@ -619,24 +576,7 @@ final class MutableChatListView {
         var spaces: [ChatListViewSpace] = [
             .group(groupId: self.groupId, pinned: .notPinned, predicate: filterPredicate)
         ]
-        if self.filterPredicate?.prioritizeUnread == true {
-            // Separate spaces let pagination visit every unread chat before read chats,
-            // without changing persisted timestamps or pinning indices.
-            spaces = [.group(groupId: self.groupId, pinned: .includePinned, predicate: nil)]
-            for pinned in [ChatListViewSpacePinned.unread, .mutedUnread, .read] {
-                let predicate = ChatListFilterPredicate(includePeerIds: [], excludePeerIds: [], pinnedPeerIds: [], messageTagSummary: nil, includeAdditionalPeerGroupIds: [], include: { _, isMuted, isUnread, _, _ in
-                    switch pinned {
-                    case .unread:
-                        return isUnread && !isMuted
-                    case .mutedUnread:
-                        return isUnread && isMuted
-                    default:
-                        return !isUnread
-                    }
-                })
-                spaces.append(.group(groupId: self.groupId, pinned: pinned, predicate: predicate))
-            }
-        } else if let filterPredicate = self.filterPredicate {
+        if let filterPredicate = self.filterPredicate {
             spaces.append(.group(groupId: self.groupId, pinned: .includePinnedAsUnpinned, predicate: filterPredicate))
             for additionalGroupId in filterPredicate.includeAdditionalPeerGroupIds {
                 spaces.append(.group(groupId: additionalGroupId, pinned: .notPinned, predicate: filterPredicate))
@@ -649,27 +589,12 @@ final class MutableChatListView {
             spaces.append(.group(groupId: self.groupId, pinned: .includePinned, predicate: filterPredicate))
         }
         self.spaces = spaces
-        var resolvedAroundIndex = aroundIndex
-        if self.filterPredicate?.prioritizeUnread == true, aroundIndex.pinningIndex == nil {
-            // Jump targets can come from the chronological database index rather
-            // than a displayed row (for example, the next-unread shortcut).
-            for space in spaces {
-                if case let .group(groupId, pinned, predicate?) = space, let priority = pinned.unreadPriority {
-                    let matches = mappedChatListFilterPredicate(postbox: postbox, currentTransaction: currentTransaction, groupId: groupId, predicate: predicate)
-                    if matches(.message(aroundIndex, nil)) {
-                        resolvedAroundIndex = aroundIndex.withUnreadPriority(priority)
-                        break
-                    }
-                }
-            }
-        }
-        self.aroundIndex = resolvedAroundIndex
-        self.state = ChatListViewState(postbox: postbox, currentTransaction: currentTransaction, spaces: self.spaces, anchorIndex: resolvedAroundIndex, summaryComponents: self.summaryComponents, extractCachedData: self.extractCachedData, halfLimit: count)
+        self.state = ChatListViewState(postbox: postbox, currentTransaction: currentTransaction, spaces: self.spaces, anchorIndex: aroundIndex, summaryComponents: self.summaryComponents, extractCachedData: self.extractCachedData, halfLimit: count)
         self.sampledState = self.state.sample(postbox: postbox, currentTransaction: currentTransaction)
         
         self.count = count
         
-        if case .root = groupId, self.filterPredicate == nil || self.filterPredicate?.prioritizeUnread == true {
+        if case .root = groupId, self.filterPredicate == nil {
             let items = postbox.additionalChatListItemsTable.get()
             self.additionalItems = items
             self.additionalItemIds = Set(items.map { $0.peerId })
@@ -694,7 +619,7 @@ final class MutableChatListView {
     
     private func reloadGroups(postbox: PostboxImpl) {
         self.groupEntries.removeAll()
-        if case .root = self.groupId, self.filterPredicate == nil || self.filterPredicate?.prioritizeUnread == true {
+        if case .root = self.groupId, self.filterPredicate == nil {
             for groupId in postbox.chatListTable.existingGroups() {
                 var foundIndices: [(ChatListIndex, MessageIndex)] = []
                 var unpinnedCount = 0
@@ -846,7 +771,7 @@ final class MutableChatListView {
             }
         }
         
-        if case .root = self.groupId, self.filterPredicate == nil || self.filterPredicate?.prioritizeUnread == true {
+        if case .root = self.groupId, self.filterPredicate == nil {
             var invalidatedGroups = false
             for (groupId, groupOperations) in operations {
                 if case .group = groupId, !groupOperations.isEmpty {
@@ -899,7 +824,7 @@ final class MutableChatListView {
         }
         
         var updateAdditionalItems = false
-        if case .root = self.groupId, self.filterPredicate == nil || self.filterPredicate?.prioritizeUnread == true, let items = transaction.replacedAdditionalChatListItems {
+        if case .root = self.groupId, self.filterPredicate == nil, let items = transaction.replacedAdditionalChatListItems {
             self.additionalItems = items
             self.additionalItemIds = Set(items.map { $0.peerId })
             updateAdditionalItems = true
@@ -1037,7 +962,7 @@ final class MutableChatListView {
                 embeddedInterfaceState: postbox.peerChatInterfaceStateTable.get(index.messageIndex.id.peerId),
                 renderedPeer: renderedPeer,
                 presence: presence,
-                tagSummaryInfo: [:],
+                messageCounters: [:],
                 forumTopicData: forumTopicData,
                 topForumTopics: topForumTopics,
                 hasFailedMessages: postbox.messageHistoryFailedTable.contains(peerId: index.messageIndex.id.peerId),
@@ -1094,7 +1019,7 @@ public final class ChatListView {
                     embeddedInterfaceState: entryData.embeddedInterfaceState,
                     renderedPeer: entryData.renderedPeer,
                     presence: entryData.presence,
-                    summaryInfo: entryData.tagSummaryInfo,
+                    messageCounters: entryData.messageCounters,
                     forumTopicData: forumTopicData,
                     topForumTopics: entryData.displayAsRegularChat ? [] : entryData.topForumTopics,
                     hasFailed: entryData.hasFailedMessages,
@@ -1130,7 +1055,7 @@ public final class ChatListView {
                         embeddedInterfaceState: entryData.embeddedInterfaceState,
                         renderedPeer: entryData.renderedPeer,
                         presence: entryData.presence,
-                        summaryInfo: entryData.tagSummaryInfo,
+                    messageCounters: entryData.messageCounters,
                         forumTopicData: entryData.displayAsRegularChat ? nil : entryData.forumTopicData,
                         topForumTopics: entryData.displayAsRegularChat ? [] : entryData.topForumTopics,
                         hasFailed: entryData.hasFailedMessages,

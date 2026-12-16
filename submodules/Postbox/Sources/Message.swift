@@ -253,8 +253,6 @@ public struct MessageIndex: Codable, Comparable, Hashable {
 public struct ChatListIndex: Comparable, Hashable {
     public let pinningIndex: UInt16?
     public let messageIndex: MessageIndex
-    // View-local ordering only. Database keys continue to use the original index.
-    public private(set) var unreadPriority: Int8 = 0
     
     public init(pinningIndex: UInt16?, messageIndex: MessageIndex) {
         self.pinningIndex = pinningIndex
@@ -273,16 +271,7 @@ public struct ChatListIndex: Comparable, Hashable {
         } else if rhs.pinningIndex != nil {
             return true
         }
-        if lhs.unreadPriority != rhs.unreadPriority {
-            return lhs.unreadPriority < rhs.unreadPriority
-        }
         return lhs.messageIndex < rhs.messageIndex
-    }
-
-    func withUnreadPriority(_ priority: Int8) -> ChatListIndex {
-        var result = self
-        result.unreadPriority = priority
-        return result
     }
     
     public static var absoluteUpperBound: ChatListIndex {
@@ -298,11 +287,11 @@ public struct ChatListIndex: Comparable, Hashable {
     }
     
     public var predecessor: ChatListIndex {
-        return ChatListIndex(pinningIndex: self.pinningIndex, messageIndex: self.messageIndex.globalPredecessor()).withUnreadPriority(self.unreadPriority)
+        return ChatListIndex(pinningIndex: self.pinningIndex, messageIndex: self.messageIndex.globalPredecessor())
     }
     
     public var successor: ChatListIndex {
-        return ChatListIndex(pinningIndex: self.pinningIndex, messageIndex: self.messageIndex.globalSuccessor()).withUnreadPriority(self.unreadPriority)
+        return ChatListIndex(pinningIndex: self.pinningIndex, messageIndex: self.messageIndex.globalSuccessor())
     }
 }
 
@@ -1077,6 +1066,10 @@ final class InternalStoreMessage {
         self.text = text
         self.attributes = attributes
         self.media = media
+    }
+
+    func withUpdatedAttributesAndMedia(attributes: [MessageAttribute], media: [Media]) -> InternalStoreMessage {
+        return InternalStoreMessage(id: self.id, customStableId: self.customStableId, timestamp: self.timestamp, globallyUniqueId: self.globallyUniqueId, groupingKey: self.groupingKey, threadId: self.threadId, flags: self.flags, tags: self.tags, globalTags: self.globalTags, localTags: self.localTags, customTags: self.customTags, forwardInfo: self.forwardInfo, authorId: self.authorId, text: self.text, attributes: attributes, media: media)
     }
 }
 
