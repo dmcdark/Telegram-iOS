@@ -684,8 +684,8 @@ private func chatListFilterPresetControllerEntries(context: AccountContext, pres
         resolvedColor = context.peerNameColors.getChatFolderTag(tagColor, dark: presentationData.theme.overallDarkAppearance)
     }
     
-    entries.append(.tagColorHeader(name: state.name, color: resolvedColor, isPremium: isPremium))
-    entries.append(.tagColor(colors: context.peerNameColors, currentColor: tagColor, isPremium: isPremium))
+    entries.append(.tagColorHeader(name: state.name, color: resolvedColor, isPremium: true))
+    entries.append(.tagColor(colors: context.peerNameColors, currentColor: tagColor, isPremium: true))
     entries.append(.tagColorFooter)
     
     var hasLinks = false

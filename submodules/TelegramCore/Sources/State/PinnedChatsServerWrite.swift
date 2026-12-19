@@ -62,15 +62,15 @@ func setServerPinnedItemIds(transaction: Transaction, groupId: PeerGroupId, serv
         return true
     })
     guard let queued else {
-        transaction.setPinnedItemIds(groupId: groupId, itemIds: server)
+        transaction.setSyncedPinnedItemIds(groupId: groupId, itemIds: server)
         return
     }
-    let stored = transaction.getPinnedItemIds(groupId: groupId)
+    let stored = transaction.syncedPinnedItemIds(groupId: groupId)
     let merged = mergedPinnedItemIds(base: queued.base, local: local ?? stored, server: server)
     // A writer that passes `local` (the reset) has just changed the chat list, so the stored list is no guide: the merge
     // is always written.
     if local != nil || merged != stored {
-        transaction.setPinnedItemIds(groupId: groupId, itemIds: merged)
+        transaction.setSyncedPinnedItemIds(groupId: groupId, itemIds: merged)
     }
     transaction.operationLogUpdateEntry(peerId: logPeerId, tag: OperationLogTags.SynchronizePinnedChats, tagLocalIndex: queued.index, { entry in
         guard entry != nil else {

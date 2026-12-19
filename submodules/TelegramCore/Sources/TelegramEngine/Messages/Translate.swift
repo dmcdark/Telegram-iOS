@@ -217,10 +217,17 @@ func _internal_translateTexts(network: Network, texts: [(String, [MessageTextEnt
     }
 }
 
-func _internal_translateMessages(account: Account, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, tone: TranslationTone = .neutral) -> Signal<Never, TranslationError> {
+public var supportsOnDeviceChatTranslation: Bool {
+    if #available(iOS 18.0, macCatalyst 26.0, *) {
+        return true
+    }
+    return false
+}
+
+func _internal_translateMessages(account: Account, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, tone: TranslationTone = .neutral, localOnly: Bool = false) -> Signal<Never, TranslationError> {
     var signals: [Signal<Void, TranslationError>] = []
     for (peerId, messageIds) in messagesIdsGroupedByPeerId(messageIds) {
-        signals.append(_internal_translateMessagesByPeerId(account: account, peerId: peerId, messageIds: messageIds, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible, tone: tone))
+        signals.append(_internal_translateMessagesByPeerId(account: account, peerId: peerId, messageIds: messageIds, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible, tone: tone, localOnly: localOnly))
     }
     return combineLatest(signals)
     |> ignoreValues
@@ -284,16 +291,23 @@ func _internal_translateRichMessages(account: Account, inputPeer: Api.InputPeer,
     }
 }
 
-private func _internal_translateMessagesByPeerId(account: Account, peerId: EnginePeer.Id, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, tone: TranslationTone = .neutral) -> Signal<Void, TranslationError> {
+private func _internal_translateMessagesByPeerId(account: Account, peerId: EnginePeer.Id, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, enableLocalIfPossible: Bool, tone: TranslationTone = .neutral, localOnly: Bool) -> Signal<Void, TranslationError> {
     return account.postbox.transaction { transaction -> (Api.InputPeer?, [Message]) in
         return (transaction.getPeer(peerId).flatMap(apiInputPeer), messageIds.compactMap({ transaction.getMessage($0) }))
     }
     |> castError(TranslationError.self)
     |> mapToSignal { (inputPeer, messages) -> Signal<Void, TranslationError> in
         guard let inputPeer = inputPeer else {
-            return .never()
+            return localOnly ? .single(()) : .never()
         }
-        
+
+        // The system translator handles plain text. Never route unsupported content to a cloud translator.
+        let messages = localOnly ? messages.filter { message in
+            !message.text.isEmpty && !message.media.contains(where: { $0 is TelegramMediaPoll }) && !message.attributes.contains(where: { $0 is RichTextMessageAttribute || $0 is AudioTranscriptionMessageAttribute })
+        } : messages
+        if localOnly && messages.isEmpty {
+            return .single(())
+        }
         let polls = messages.compactMap { message in
             if let poll = message.media.first as? TelegramMediaPoll {
                 return (poll, message.id)
@@ -333,7 +347,7 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
         // Rich messages (a `RichTextMessageAttribute`) translate through `messages.translateRichMessage`
         // (per the layer-228 contract: pick translateText vs translateRichMessage by message type).
         let richMessageIds = messages.filter { $0.attributes.contains(where: { $0 is RichTextMessageAttribute }) }.map { $0.id }
-        let plainMessageIds = messageIds.filter { !richMessageIds.contains($0) }
+        let plainMessageIds = localOnly ? messages.map { $0.id } : messageIds.filter { !richMessageIds.contains($0) }
 
         let richSignal: Signal<Void, TranslationError>
         if richMessageIds.isEmpty {
@@ -349,7 +363,7 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
         if id.isEmpty {
             msgs = .single(nil)
         } else {
-            if enableLocalIfPossible, let engineExperimentalInternalTranslationService, let fromLang {
+            if (localOnly || enableLocalIfPossible), let engineExperimentalInternalTranslationService, let fromLang {
                 msgs = account.postbox.transaction { transaction -> [MessageId: String] in
                     var texts: [MessageId: String] = [:]
                     for messageId in plainMessageIds {
@@ -385,6 +399,9 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
                     }
                 }
             } else {
+                guard !localOnly else {
+                    return .fail(.generic)
+                }
                 msgs = account.network.request(Api.functions.messages.translateText(flags: flags, peer: inputPeer, id: id, text: nil, toLang: toLang, tone: tone != .neutral ? tone.rawValue : nil))
                 |> map(Optional.init)
                 |> mapError { error -> TranslationError in

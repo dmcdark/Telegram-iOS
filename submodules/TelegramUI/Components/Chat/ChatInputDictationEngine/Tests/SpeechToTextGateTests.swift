@@ -5,6 +5,14 @@ import ChatInputDictationEngine
 /// The guide of 2026-11-24, §2.1: the `speech_to_text` app config key gates all on-device speech, with the server's list
 /// holding at least one tinyasr model.
 final class SpeechToTextGateTests: XCTestCase {
+    func testLocalMessagesRespectExplicitDisablement() {
+        XCTAssertTrue(SpeechToTextGate.enabled.allowsLocalMessageTranscription)
+        XCTAssertTrue(SpeechToTextGate.premium.allowsLocalMessageTranscription)
+        XCTAssertFalse(SpeechToTextGate.disabled.allowsLocalMessageTranscription)
+        XCTAssertFalse(SpeechToTextGate(appConfigValue: false).allowsLocalMessageTranscription)
+        XCTAssertFalse(SpeechToTextGate(appConfigValue: "unknown").allowsLocalMessageTranscription)
+    }
+
     /// `enabled` (everyone), `premium` (Premium users only), `disabled`; absent: enabled; a boolean or a number, by its
     /// truth (`testABooleanOrNumberValueCounts`; 1 read as disabled until 2026-11-25); any other value: disabled.
     func testTheAppConfigValue() {

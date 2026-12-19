@@ -33,6 +33,8 @@ extension ReplayContext {
                 case let .ifHasMessagesOrOneOf(currentGroupId, pinningIndex, minTimestamp):
                     if currentGroupId == groupId {
                         currentPinningIndex = pinningIndex
+                    } else if pinningIndex != nil {
+                        LocalChatPins.read(transaction).remove(transaction: transaction, groupId: currentGroupId, peerId: peerId)
                     }
                     currentMinTimestamp = minTimestamp
                 default:
@@ -55,26 +57,26 @@ extension ReplayContext {
                         if transaction.getPeer(peerId) == nil || transaction.getPeerChatListInclusion(peerId) == .notIncluded {
                             addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
                         } else {
-                            var currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
+                            var currentItemIds = transaction.syncedPinnedItemIds(groupId: groupId)
                             if !currentItemIds.contains(.peer(peerId)) {
                                 currentItemIds.insert(.peer(peerId), at: 0)
-                                transaction.setPinnedItemIds(groupId: groupId, itemIds: currentItemIds)
+                                transaction.setSyncedPinnedItemIds(groupId: groupId, itemIds: currentItemIds)
                             }
                         }
                 }
             case let .unpin(itemId):
                 switch itemId {
                     case let .peer(peerId):
-                        var currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
+                        var currentItemIds = transaction.syncedPinnedItemIds(groupId: groupId)
                         if let index = currentItemIds.firstIndex(of: .peer(peerId)) {
                             currentItemIds.remove(at: index)
-                            transaction.setPinnedItemIds(groupId: groupId, itemIds: currentItemIds)
+                            transaction.setSyncedPinnedItemIds(groupId: groupId, itemIds: currentItemIds)
                         } else {
                             addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
                         }
                 }
             case let .reorder(itemIds):
-                let currentItemIds = transaction.getPinnedItemIds(groupId: groupId)
+                let currentItemIds = transaction.syncedPinnedItemIds(groupId: groupId)
                 if Set(itemIds) == Set(currentItemIds) {
                     // A queued local pinned change (a reorder) is kept, its base moved to the pushed order (M6b).
                     // Guarded by the pinned lists' writes answered since the batch's state was read (owner, 2026-11-05:

@@ -1092,6 +1092,55 @@ struct ChatListFiltersState: Codable, Equatable {
     
     var updates: [ChatListFilterUpdates]
     
+    // Device-only choices never participate in the server's filter diff.
+    var localDisplayTags: Bool?
+    private var localTagColors: [String: Int32] = [:]
+
+    fileprivate var hasLocalTags: Bool {
+        return self.localDisplayTags != nil || !self.localTagColors.isEmpty
+    }
+
+    var displayedFilters: [ChatListFilter] {
+        return self.filters.map { filter in
+            guard case let .filter(id, title, emoticon, data) = filter else {
+                return filter
+            }
+            var data = data
+            if let color = self.localTagColors[String(id)] {
+                data.color = color < 0 ? nil : PeerNameColor(rawValue: color)
+            } else if self.localDisplayTags == true && data.color == nil {
+                data.color = PeerNameColor(rawValue: id % 7)
+            }
+            return .filter(id: id, title: title, emoticon: emoticon, data: data)
+        }
+    }
+
+    mutating func applyLocalTagColors(_ edited: [ChatListFilter]) {
+        func colors(_ filters: [ChatListFilter]) -> [Int32: PeerNameColor] {
+            var result: [Int32: PeerNameColor] = [:]
+            for case let .filter(id, _, _, data) in filters {
+                result[id] = data.color
+            }
+            return result
+        }
+        let previous = colors(self.displayedFilters)
+        let synced = colors(self.filters)
+        var result: [ChatListFilter] = []
+        for filter in edited {
+            guard case let .filter(id, title, emoticon, data) = filter else {
+                result.append(filter)
+                continue
+            }
+            if previous[id] != data.color {
+                self.localTagColors[String(id)] = data.color?.rawValue ?? -1
+            }
+            var data = data
+            data.color = synced[id]
+            result.append(.filter(id: id, title: title, emoticon: emoticon, data: data))
+        }
+        self.filters = result
+    }
+
     var remoteDisplayTags: Bool?
     var displayTags: Bool
     
@@ -1113,6 +1162,8 @@ struct ChatListFiltersState: Codable, Equatable {
         self.updates = try container.decodeIfPresent([ChatListFilterUpdates].self, forKey: "updates") ?? []
         self.remoteDisplayTags = try container.decodeIfPresent(Bool.self, forKey: "remoteDisplayTags")
         self.displayTags = try container.decodeIfPresent(Bool.self, forKey: "displayTags") ?? false
+        self.localDisplayTags = try container.decodeIfPresent(Bool.self, forKey: "localDisplayTags")
+        self.localTagColors = try container.decodeIfPresent([String: Int32].self, forKey: "localTagColors") ?? [:]
     }
     
     func encode(to encoder: Encoder) throws {
@@ -1123,9 +1174,17 @@ struct ChatListFiltersState: Codable, Equatable {
         try container.encode(self.updates, forKey: "updates")
         try container.encodeIfPresent(self.remoteDisplayTags, forKey: "remoteDisplayTags")
         try container.encode(self.displayTags, forKey: "displayTags")
+        try container.encodeIfPresent(self.localDisplayTags, forKey: "localDisplayTags")
+        if !self.localTagColors.isEmpty {
+            try container.encode(self.localTagColors, forKey: "localTagColors")
+        }
     }
     
     mutating func normalize() {
+        if !self.localTagColors.isEmpty {
+            let ids = Set(self.filters.map { String($0.id) })
+            self.localTagColors = self.localTagColors.filter { ids.contains($0.key) }
+        }
         if self.updates.isEmpty {
             return
         }
@@ -1142,18 +1201,20 @@ func _internal_generateNewChatListFilterId(filters: [ChatListFilter]) -> Int32 {
     }
 }
 
-func _internal_updateChatListFiltersInteractively(postbox: Postbox, _ f: @escaping ([ChatListFilter]) -> [ChatListFilter]) -> Signal<[ChatListFilter], NoError> {
+func _internal_updateChatListFiltersInteractively(postbox: Postbox, accountPeerId: PeerId? = nil, _ f: @escaping ([ChatListFilter]) -> [ChatListFilter]) -> Signal<[ChatListFilter], NoError> {
     return postbox.transaction { transaction -> [ChatListFilter] in
         var updated: [ChatListFilter] = []
         var hasUpdates = false
         transaction.updatePreferencesEntry(key: PreferencesKeys.chatListFilters, { entry in
             var state = entry?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
-            let updatedFilters = f(state.filters)
-            if updatedFilters != state.filters {
-                state.filters = updatedFilters
-                hasUpdates = true
+            let original = state.filters
+            if let accountPeerId, transaction.getPeer(accountPeerId)?.isPremium != true || state.hasLocalTags {
+                state.applyLocalTagColors(f(state.displayedFilters))
+            } else {
+                state.filters = f(original)
             }
-            updated = updatedFilters
+            hasUpdates = original != state.filters
+            updated = state.displayedFilters
             
             state.normalize()
             
@@ -1166,12 +1227,14 @@ func _internal_updateChatListFiltersInteractively(postbox: Postbox, _ f: @escapi
     }
 }
 
-func _internal_updateChatListFiltersDisplayTagsInteractively(postbox: Postbox, displayTags: Bool) -> Signal<Never, NoError> {
+func _internal_updateChatListFiltersDisplayTagsInteractively(postbox: Postbox, accountPeerId: PeerId, displayTags: Bool) -> Signal<Never, NoError> {
     return postbox.transaction { transaction -> Void in
         var hasUpdates = false
         transaction.updatePreferencesEntry(key: PreferencesKeys.chatListFilters, { entry in
             var state = entry?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
-            if displayTags != state.displayTags {
+            if transaction.getPeer(accountPeerId)?.isPremium != true || state.hasLocalTags {
+                state.localDisplayTags = displayTags
+            } else if displayTags != state.displayTags {
                 state.displayTags = displayTags
                 
                 if state.displayTags {
@@ -1227,7 +1290,7 @@ func _internal_updatedChatListFilters(postbox: Postbox, hiddenIds: Signal<Set<In
     )
     |> map { preferences, hiddenIds -> [ChatListFilter] in
         let filtersState = preferences.values[PreferencesKeys.chatListFilters]?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
-        return filtersState.filters.filter { filter in
+        return filtersState.displayedFilters.filter { filter in
             if hiddenIds.contains(filter.id) {
                 return false
             } else {
@@ -1251,7 +1314,7 @@ func _internal_updatedChatListFiltersInfo(postbox: Postbox) -> Signal<(filters: 
     return postbox.preferencesView(keys: [PreferencesKeys.chatListFilters])
     |> map { preferences -> (filters: [ChatListFilter], synchronized: Bool) in
         let filtersState = preferences.values[PreferencesKeys.chatListFilters]?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
-        return (filtersState.filters, filtersState.remoteFilters != nil)
+        return (filtersState.displayedFilters, filtersState.remoteFilters != nil)
     }
     |> distinctUntilChanged(isEqual: { lhs, rhs -> Bool in
         if lhs.filters != rhs.filters {
@@ -1267,7 +1330,7 @@ func _internal_updatedChatListFiltersInfo(postbox: Postbox) -> Signal<(filters: 
 func _internal_currentChatListFilters(postbox: Postbox) -> Signal<[ChatListFilter], NoError> {
     return postbox.transaction { transaction -> [ChatListFilter] in
         let settings = transaction.getPreferencesEntry(key: PreferencesKeys.chatListFilters)?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
-        return settings.filters
+        return settings.displayedFilters
     }
 }
 

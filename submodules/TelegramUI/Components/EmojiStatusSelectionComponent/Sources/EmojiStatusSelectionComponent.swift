@@ -292,6 +292,13 @@ public final class EmojiStatusSelectionComponent: Component {
 
 public final class EmojiStatusSelectionController: ViewController {
     private final class Node: ViewControllerTracingNode {
+        private func applyStatus(file: TelegramMediaFile?, expirationDate: Int32?) -> Signal<Never, NoError> {
+            if self.context.isPremium {
+                return self.context.engine.accountData.setEmojiStatus(file: file, expirationDate: expirationDate)
+            }
+            return self.context.engine.accountData.setLocalEmojiStatus(file: file, expirationDate: expirationDate)
+        }
+
         private struct EmojiSearchResult {
             var groups: [EmojiPagerContentComponent.ItemGroup]
             var id: AnyHashable
@@ -548,6 +555,12 @@ public final class EmojiStatusSelectionController: ViewController {
                                     }
                                 }
 
+                                let isPersonalStatus: Bool
+                                if case .statusSelection? = self.controller?.mode {
+                                    isPersonalStatus = true
+                                } else {
+                                    isPersonalStatus = false
+                                }
                                 let hasPremium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
                                 |> map { peer -> Bool in
                                     guard case let .user(user) = peer else {
@@ -593,7 +606,7 @@ public final class EmojiStatusSelectionController: ViewController {
                                                 continue
                                             }
                                             existingIds.insert(itemFile.fileId)
-                                            if itemFile.isPremiumEmoji && !hasPremium {
+                                            if itemFile.isPremiumEmoji && !hasPremium && !isPersonalStatus {
                                                 continue
                                             }
                                             let animationData = EntityKeyboardAnimationData(file: TelegramMediaFile.Accessor(itemFile))
@@ -1339,7 +1352,7 @@ public final class EmojiStatusSelectionController: ViewController {
                                             return
                                         }
                                         
-                                        let _ = (strongSelf.context.engine.accountData.setEmojiStatus(file: previewItem.item.itemFile?._parse(), expirationDate: expirationDate)
+                                        let _ = (strongSelf.applyStatus(file: previewItem.item.itemFile?._parse(), expirationDate: expirationDate)
                                         |> deliverOnMainQueue).start()
                                         
                                         strongSelf.animateOutToStatus(item: previewItem.item, sourceLayer: result.sourceView.layer, customEffectFile: filePath, destinationView: destinationView, fromBackground: true)
@@ -1411,7 +1424,7 @@ public final class EmojiStatusSelectionController: ViewController {
                 self.freezeUpdates = true
                 
                 if case .statusSelection = controller.mode, let item = item, let currentSelection = self.currentSelection, item.itemFile?.fileId.id == currentSelection {
-                    let _ = (self.context.engine.accountData.setEmojiStatus(file: nil, expirationDate: nil)
+                    let _ = (self.applyStatus(file: nil, expirationDate: nil)
                     |> deliverOnMainQueue).start()
                     controller.dismiss()
                     return
@@ -1446,7 +1459,7 @@ public final class EmojiStatusSelectionController: ViewController {
                             }
                         })
                     } else {
-                        let _ = (self.context.engine.accountData.setEmojiStatus(file: item?.itemFile?._parse(), expirationDate: nil)
+                        let _ = (self.applyStatus(file: item?.itemFile?._parse(), expirationDate: nil)
                         |> deliverOnMainQueue).start()
                     }
                 case let .backgroundSelection(completion):

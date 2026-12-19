@@ -136,7 +136,7 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
                 return peerId.namespace != Namespaces.Peer.SecretChat
         }
     }
-    let localItemIds = transaction.getPinnedItemIds(groupId: groupId)
+    let localItemIds = transaction.syncedPinnedItemIds(groupId: groupId)
     let localItemIdsWithoutSecretChats = localItemIds.filter { item in
         switch item {
             case let .peer(peerId):
@@ -257,7 +257,7 @@ private func synchronizePinnedChats(transaction: Transaction, postbox: Postbox, 
             }, postbox: postbox, source: .network(network), accountPeerId: accountPeerId, parsedPeers: parsedPeers, storeMessages: storeMessages, resolveThreads: false, { transaction, additionalPeers, additionalMessages -> Signal<Void, NoError> in
                 updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers.union(with: additionalPeers))
                 
-                transaction.setPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)
+                transaction.setSyncedPinnedItemIds(groupId: groupId, itemIds: resultingItemIds)
                 
                 transaction.updateCurrentPeerNotificationSettings(notificationSettings)
                 

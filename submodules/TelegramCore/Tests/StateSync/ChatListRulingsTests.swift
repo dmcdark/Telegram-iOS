@@ -9,6 +9,31 @@ import TelegramApi
 /// the old one, both are pinned. On the core path a view's hole goes to the chat-list machine
 /// (`AccountStateManager.showChatListHoles`); on the old path `ManagedChatListHoles` fills it (`fetchChatListHole`).
 final class ChatListRulingsTests: StateSyncTestCase {
+    func testLocalTagsSurviveReloadWithoutChangingSharedFilters() throws {
+        func folder(_ color: PeerNameColor?) -> ChatListFilter {
+            let data = ChatListFilterData(isShared: false, hasSharedLinks: false, categories: [], excludeMuted: false, excludeRead: false, excludeArchived: false, includePeers: ChatListFilterIncludePeers(), excludePeers: [], color: color)
+            return .filter(id: 2, title: ChatFolderTitle(text: "Work", entities: [], enableAnimations: true), emoticon: nil, data: data)
+        }
+        var state = ChatListFiltersState.default
+        state.filters = [.allChats, folder(nil)]
+        state.localDisplayTags = true
+        state.applyLocalTagColors([.allChats, folder(.red)])
+        let encoded = try JSONEncoder().encode(state)
+        state = try JSONDecoder().decode(ChatListFiltersState.self, from: encoded)
+        XCTAssertEqual(state.displayedFilters, [.allChats, folder(.red)])
+        XCTAssertEqual(state.filters, [.allChats, folder(nil)])
+        XCTAssertFalse(state.displayTags)
+        state.filters = [.allChats, folder(.green)]
+        XCTAssertEqual(state.displayedFilters, [.allChats, folder(.red)])
+        state.applyLocalTagColors([.allChats, folder(nil)])
+        XCTAssertEqual(state.displayedFilters, [.allChats, folder(nil)])
+        XCTAssertEqual(state.filters, [.allChats, folder(.green)])
+        state.filters = [.allChats]
+        state.normalize()
+        state.filters.append(folder(.green))
+        XCTAssertEqual(state.displayedFilters, state.filters)
+    }
+
     private var corePath: Bool {
         return StateSyncFixture.useLeanSyncCore
     }

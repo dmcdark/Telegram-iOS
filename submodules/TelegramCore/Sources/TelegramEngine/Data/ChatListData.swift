@@ -18,7 +18,7 @@ public extension TelegramEngine.EngineData.Item {
                     preconditionFailure()
                 }
                 let state = view.values[PreferencesKeys.chatListFilters]?.get(ChatListFiltersState.self) ?? ChatListFiltersState.default
-                return state.displayTags
+                return state.localDisplayTags ?? state.displayTags
             }
         }
     }

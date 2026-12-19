@@ -204,6 +204,24 @@ public extension TelegramEngine {
             return _internal_setAccountEmojiStatus(account: self.account, apiEmojiStatus: apiEmojiStatus, emojiStatus: emojiStatus, files: file.map { [$0] } ?? [], recentFile: file)
         }
 
+        public func setLocalEmojiStatus(file: TelegramMediaFile?, expirationDate: Int32?) -> Signal<Never, NoError> {
+            let peerId = self.account.peerId
+            return self.account.postbox.transaction { transaction -> Void in
+                guard let user = transaction.getPeer(peerId) as? TelegramUser, !user.isPremium else {
+                    return
+                }
+                let status = file.map { PeerEmojiStatus(content: .emoji(fileId: $0.fileId.id), expirationDate: expirationDate) }
+                if let file, let status {
+                    transaction.storeMediaIfNotPresent(media: file)
+                    transaction.setPreferencesEntry(key: LocalEmojiStatus.key, value: PreferencesEntry(LocalEmojiStatus(peerId: peerId.toInt64(), status: status)))
+                } else {
+                    transaction.setPreferencesEntry(key: LocalEmojiStatus.key, value: nil)
+                }
+                updatePeersCustom(transaction: transaction, peers: [user.withUpdatedEmojiStatus(status)], update: { _, updated in updated })
+            }
+            |> ignoreValues
+        }
+
         public func setEmojiStatus(file: TelegramMediaFile?, expirationDate: Int32?) -> Signal<Never, NoError> {
             return self.setEmojiStatusWithResult(file: file, expirationDate: expirationDate)
             |> `catch` { _ in .complete() }

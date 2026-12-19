@@ -140,6 +140,7 @@ public struct SettingsFacts: Equatable {
     /// The account's peer is Premium: the emoji status and colour rows.
     public var isPremium: Bool = false
     public var hasEmojiStatus: Bool = false
+    public var supportsLocalEmojiStatus: Bool = false
     public var hasPhoto: Bool = false
     public var hasUsername: Bool = true
     public var suggestion: SettingsSuggestion?
@@ -178,8 +179,10 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     var rows: [SettingsSection: [SettingsRow]] = [:]
 
     var edit: [SettingsRow] = []
-    if f.isPremium {
+    if f.isPremium || f.supportsLocalEmojiStatus {
         edit.append(.setEmojiStatus(hasStatus: f.hasEmojiStatus))
+    }
+    if f.isPremium {
         edit.append(.profileColor)
     }
     edit.append(.photo(hasPhoto: f.hasPhoto))

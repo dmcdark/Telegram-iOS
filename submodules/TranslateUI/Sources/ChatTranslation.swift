@@ -290,6 +290,15 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
         }
         
         let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+        guard !messageIdsToTranslate.isEmpty else {
+            return .complete()
+        }
+        if supportsOnDeviceChatTranslation, transaction.getPeer(context.account.peerId)?.isPremium != true, !messageIdsToTranslate.allSatisfy({ id in
+            (transaction.getPeer(id.peerId) as? TelegramChannel)?.flags.contains(.autoTranslateEnabled) == true
+        }) {
+            return context.engine.messages.translateMessagesOnDevice(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang)
+            |> `catch` { _ in .complete() }
+        }
         var enableLocalIfPossible = false
         switch translationConfiguration.auto {
         case .system:

@@ -264,6 +264,7 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
     if case let .user(user) = data.peer {
         f.isPremium = user.isPremium
         f.hasEmojiStatus = user.emojiStatus != nil
+        f.supportsLocalEmojiStatus = user.id == context.account.peerId
     }
     f.hasPhoto = !(data.peer?.profileImageRepresentations.isEmpty ?? true)
     f.hasUsername = data.peer.flatMap { !($0.addressName ?? "").isEmpty } ?? true

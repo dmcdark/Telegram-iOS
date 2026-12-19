@@ -13,6 +13,35 @@ import TelegramApi
 final class PinnedChatsRebaseTests: XCTestCase {
     private let baseDate: Int32 = 1_700_000_000
 
+    func testLocalPinStaysOutOfServerOrderAndCanBecomeSynced() throws {
+        let world = TruthWorld(seed: 1, initialMessagesPerChat: 3 ... 8, baseDate: self.baseDate, shape: TruthShape.small.withOutbox)
+        let driver = try TruthSessionDriver(world: world, ptsTotalLimit: 10, seed: 1, chatList: false)
+        let a = PinnedItemId.peer(TruthPeer.user(201).peerId)
+        let b = PinnedItemId.peer(TruthPeer.user(202).peerId)
+        let local = PinnedItemId.peer(TruthPeer.user(203).peerId)
+        driver.run([.pinLocally(.user(201)), .pinLocally(.user(202)), .pinLocally(.user(203))])
+        driver.converge()
+        let checked = driver.fixture.transaction { transaction -> Bool in
+            LocalChatPins.read(transaction).store(transaction: transaction, groupId: .root, order: [local, b, a], local: [local])
+            XCTAssertEqual(transaction.syncedPinnedItemIds(groupId: .root), [b, a])
+            XCTAssertTrue(_internal_reorderPinnedItemIds(transaction: transaction, location: .group(.root), itemIds: [b, local, a]))
+            XCTAssertEqual(transaction.syncedPinnedItemIds(groupId: .root), [b, a])
+            return true
+        }
+        XCTAssertEqual(checked, true)
+        let order = driver.fixture.transaction { transaction -> [PinnedItemId] in
+            setServerPinnedItemIds(transaction: transaction, groupId: .root, server: [a, b], since: nil)
+            return transaction.getPinnedItemIds(groupId: .root)
+        }
+        XCTAssertEqual(order, [a, local, b])
+        let synced = driver.fixture.transaction { transaction -> [PinnedItemId] in
+            setServerPinnedItemIds(transaction: transaction, groupId: .root, server: [local, a, b], since: nil)
+            XCTAssertTrue(LocalChatPins.read(transaction).items(in: .root).isEmpty)
+            return transaction.getPinnedItemIds(groupId: .root)
+        }
+        XCTAssertEqual(synced, [local, a, b])
+    }
+
     private func appPinned(_ driver: TruthSessionDriver) -> [PeerId] {
         return (driver.fixture.transaction { transaction -> [PeerId] in
             return transaction.getPinnedItemIds(groupId: .root).compactMap { item -> PeerId? in

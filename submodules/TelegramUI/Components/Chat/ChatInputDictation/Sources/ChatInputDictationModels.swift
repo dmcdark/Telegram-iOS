@@ -161,10 +161,14 @@ public enum ChatInputDictationModels {
         return SpeechToTextGate(appConfigValue: context.getAppConfigValue(SpeechToTextGate.appConfigKey)).allows(isPremium: context.isPremium)
     }
 
+    public static func localMessageTranscriptionAllowed(context: AccountContext) -> Bool {
+        return SpeechToTextGate(appConfigValue: context.getAppConfigValue(SpeechToTextGate.appConfigKey)).allowsLocalMessageTranscription
+    }
+
     /// Whether on-device speech is there at all (the guide: an empty list means none): the list, the `speech_to_text`
     /// gate, a device that runs tinyasr, no killswitch. The speech settings are shown only then. Main queue.
     public static func isOfferedOnDevice(context: AccountContext) -> Bool {
-        return ChatInputDictationModels.isAvailable && ChatInputDictationModels.speechToTextAllows(context: context) && DictationDeviceCapability.supportsTinyASR && context.getAppConfigValue(ChatInputDictationModels.killswitchKey) == nil
+        return ChatInputDictationModels.isAvailable && ChatInputDictationModels.localMessageTranscriptionAllowed(context: context) && DictationDeviceCapability.supportsTinyASR && context.getAppConfigValue(ChatInputDictationModels.killswitchKey) == nil
     }
 
     /// When the list in use was fetched, and when the hourly check last asked for it (Unix seconds). Main queue.

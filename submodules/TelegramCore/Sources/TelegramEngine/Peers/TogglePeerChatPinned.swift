@@ -30,7 +30,12 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                     }
                 }
             }
+            let pins = LocalChatPins.read(transaction)
+            var local = pins.items(in: groupId).intersection(itemIds)
             let sameKind = itemIds.filter { item in
+                if local.contains(item) {
+                    return false
+                }
                 switch itemId {
                     case let .peer(lhsPeerId):
                         if case let .peer(rhsPeerId) = item {
@@ -41,14 +46,7 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                 }
                 
             }
-            
-            let additionalCount: Int
-            if let _ = itemIds.firstIndex(of: itemId) {
-                additionalCount = -1
-            } else {
-                additionalCount = 1
-            }
-            
+
             let limitCount: Int
             if case .root = groupId {
                 limitCount = Int(userLimitsConfiguration.maxPinnedChatCount)
@@ -56,19 +54,28 @@ func _internal_toggleItemPinned(postbox: Postbox, accountPeerId: PeerId, locatio
                 limitCount = Int(userLimitsConfiguration.maxArchivedPinnedChatCount)
             }
             
-            let count = sameKind.count + additionalCount
-            if count > limitCount, itemIds.firstIndex(of: itemId) == nil {
-                return .limitExceeded(count: sameKind.count, limit: limitCount)
+            let changesCloud: Bool
+            if let index = itemIds.firstIndex(of: itemId) {
+                itemIds.remove(at: index)
+                changesCloud = local.remove(itemId) == nil
             } else {
-                if let index = itemIds.firstIndex(of: itemId) {
-                    itemIds.remove(at: index)
-                } else {
-                    itemIds.insert(itemId, at: 0)
+                guard itemIds.count < Int(UInt16.max) - 1 else {
+                    return .limitExceeded(count: itemIds.count, limit: itemIds.count)
                 }
-                addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
-                transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
-                return .done
+                if sameKind.count >= limitCount {
+                    local.insert(itemId)
+                }
+                itemIds.insert(itemId, at: 0)
+                changesCloud = !local.contains(itemId)
             }
+            if changesCloud {
+                addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
+            }
+            if !local.isEmpty || !pins.items(in: groupId).isEmpty {
+                pins.store(transaction: transaction, groupId: groupId, order: itemIds, local: local)
+            }
+            transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
+            return .done
         case let .filter(filterId):
             var result: TogglePeerChatPinnedResult = .done
             _internal_updateChatListFiltersInteractively(transaction: transaction, { filters in
@@ -117,9 +124,17 @@ func _internal_getPinnedItemIds(transaction: Transaction, location: TogglePeerCh
 func _internal_reorderPinnedItemIds(transaction: Transaction, location: TogglePeerChatPinnedLocation, itemIds: [PinnedItemId]) -> Bool {
     switch location {
     case let .group(groupId):
-        if transaction.getPinnedItemIds(groupId: groupId) != itemIds {
+        let current = transaction.getPinnedItemIds(groupId: groupId)
+        if current != itemIds {
+            let pins = LocalChatPins.read(transaction)
+            let local = pins.items(in: groupId)
+            if current.filter({ !local.contains($0) }) != itemIds.filter({ !local.contains($0) }) {
+                addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
+            }
+            if !local.isEmpty {
+                pins.store(transaction: transaction, groupId: groupId, order: itemIds, local: local)
+            }
             transaction.setPinnedItemIds(groupId: groupId, itemIds: itemIds)
-            addSynchronizePinnedChatsOperation(transaction: transaction, groupId: groupId)
             return true
         } else {
             return false

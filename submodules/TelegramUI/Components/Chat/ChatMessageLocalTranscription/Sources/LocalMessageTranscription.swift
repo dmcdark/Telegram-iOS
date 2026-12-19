@@ -34,7 +34,7 @@ public final class LocalMessageTranscription {
             setting: ChatInputDictationModels.speechSettings.transcribesLocally(isPremium: context.isPremium),
             isSecretChat: peerId.namespace == Namespaces.Peer.SecretChat,
             killswitchValue: context.getAppConfigValue(ChatInputDictationModels.killswitchKey),
-            speechToTextAllows: ChatInputDictationModels.speechToTextAllows(context: context),
+            speechToTextAllows: ChatInputDictationModels.localMessageTranscriptionAllowed(context: context),
             modelsAvailable: ChatInputDictationModels.isAvailable,
             deviceSupported: DictationDeviceCapability.supportsTinyASR
         )

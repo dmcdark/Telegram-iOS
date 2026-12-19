@@ -13,8 +13,7 @@ func _internal_updatePeerGroupIdInteractively(transaction: Transaction, peerId: 
                 return
             }
             if pinningIndex != nil {
-                /*let updatedPinnedItems = transaction.getPinnedItemIds(groupId: currentGroupId).filter({ $0 != .peer(peerId) })
-                transaction.setPinnedItemIds(groupId: currentGroupId, itemIds: updatedPinnedItems)*/
+                LocalChatPins.read(transaction).remove(transaction: transaction, groupId: currentGroupId, peerId: peerId)
             }
             updatedInclusion = .ifHasMessagesOrOneOf(groupId: groupId, pinningIndex: nil, minTimestamp: minTimestamp)
     }

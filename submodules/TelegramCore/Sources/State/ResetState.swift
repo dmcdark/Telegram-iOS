@@ -158,7 +158,17 @@ private func writeAccountReset(postbox: Postbox, network: Network, accountPeerId
             // The root list's pinned chats as they stand, read before every chat is excluded below: a chat pinned locally
             // whose pin is still queued keeps it even when the server's dialogs no longer list the chat (core flip seed
             // 118, M7b; owner: "Fix on both paths (Recommended)").
-            let localRootPinnedItemIds = transaction.getPinnedItemIds(groupId: .root)
+            let localRootPinnedItemIds = transaction.syncedPinnedItemIds(groupId: .root)
+            let devicePins = LocalChatPins.read(transaction)
+            var pinnedInclusions: [PeerId: PeerChatListInclusion] = [:]
+            for groupId in [PeerGroupId.root, Namespaces.PeerGroup.archive] {
+                for case let .peer(id) in devicePins.items(in: groupId) {
+                    let inclusion = transaction.getPeerChatListInclusion(id)
+                    if case let .ifHasMessagesOrOneOf(group, index, _) = inclusion, group == groupId, index != nil {
+                        pinnedInclusions[id] = inclusion
+                    }
+                }
+            }
             // The channels without a state that store messages before this write (none on a first launch): what they keep
             // is unverified once they get a state (the pts loop below).
             var statelessChannelsStoringMessages = Set<PeerId>()
@@ -542,6 +552,24 @@ private func writeAccountReset(postbox: Postbox, network: Network, accountPeerId
             // (`testAnAccountResetLeavesAChannelsTopBelowItsAnchorOutOfItsHole`): what lies between them may be owed.
             clearHolesAboveStoredTops(transaction: transaction, peerIds: channelsAtTheAnswer, topMessages: topMessages)
             
+            // A locally pinned chat may be outside the first page returned by the server.
+            for (id, inclusion) in pinnedInclusions {
+                guard case let .ifHasMessagesOrOneOf(group, index, _) = inclusion else {
+                    continue
+                }
+                switch transaction.getPeerChatListInclusion(id) {
+                case .notIncluded:
+                    if !shouldExcludePeerFromChatList(transaction: transaction, peerId: id) {
+                        transaction.updatePeerChatListInclusion(id, inclusion: inclusion)
+                    }
+                case let .ifHasMessagesOrOneOf(currentGroup, _, timestamp):
+                    if group == currentGroup {
+                        transaction.updatePeerChatListInclusion(id, inclusion: .ifHasMessagesOrOneOf(groupId: group, pinningIndex: index, minTimestamp: timestamp))
+                    } else {
+                        LocalChatPins.read(transaction).remove(transaction: transaction, groupId: group, peerId: id)
+                    }
+                }
+            }
             if let replacePinnedItemIds = fetchedChats.pinnedItemIds {
                 // A queued local pinned change is kept, its base moved to this list (M6b, "keep local, re-base"). The
                 // local list is the one read before the exclusion, less every chat the archive's page holds: a queued

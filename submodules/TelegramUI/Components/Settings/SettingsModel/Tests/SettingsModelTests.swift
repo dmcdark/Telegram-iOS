@@ -12,6 +12,15 @@ final class SettingsModelTests: XCTestCase {
         return settingsSections(facts).first(where: { $0.section == section })?.rows ?? []
     }
 
+    func testLocalStatusDoesNotEnableOtherPremiumRows() {
+        var f = self.facts()
+        f.supportsLocalEmojiStatus = true
+        XCTAssertEqual(self.rows(f, in: .edit).first, .setEmojiStatus(hasStatus: false))
+        f.hasEmojiStatus = true
+        XCTAssertEqual(self.rows(f, in: .edit).first, .setEmojiStatus(hasStatus: true))
+        XCTAssertFalse(self.rows(f, in: .edit).contains(.profileColor))
+    }
+
     func testEditRowsFollowPremiumAndUsername() {
         var f = self.facts()
         f.hasUsername = false

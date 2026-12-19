@@ -316,6 +316,15 @@ private func _internal_updateChannelMembership(transaction: Transaction, channel
     }
 }
 
+struct LocalEmojiStatus: Codable {
+    let peerId: Int64
+    let status: PeerEmojiStatus
+
+    static var key: ValueBoxKey {
+        return applicationSpecificPreferencesKey(511)
+    }
+}
+
 public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (Peer?, Peer) -> Peer?) {
     transaction.updatePeersInternal(peers, update: { previous, updated in
         let peerId = updated.id
@@ -324,6 +333,16 @@ public func updatePeersCustom(transaction: Transaction, peers: [Peer], update: (
         
         if let previous = previous as? TelegramUser, let updatedUser = updated as? TelegramUser {
             updated = TelegramUser.merge(lhs: previous, rhs: updatedUser)
+        }
+
+        if let user = updated as? TelegramUser,
+           let local = transaction.getPreferencesEntry(key: LocalEmojiStatus.key)?.get(LocalEmojiStatus.self),
+           local.peerId == user.id.toInt64() {
+            if user.isPremium || (local.status.expirationDate.map { $0 <= Int32(Date().timeIntervalSince1970) } ?? false) {
+                transaction.setPreferencesEntry(key: LocalEmojiStatus.key, value: nil)
+            } else {
+                updated = user.withUpdatedEmojiStatus(local.status)
+            }
         }
 
         // The local profile-color editor does not send an account.updateColor

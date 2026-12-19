@@ -33,6 +33,11 @@ public enum SpeechToTextGate: Equatable {
         }
     }
 
+    // Message transcription runs entirely on the device. Explicit disablement still applies.
+    public var allowsLocalMessageTranscription: Bool {
+        return self != .disabled
+    }
+
     public func allows(isPremium: Bool) -> Bool {
         switch self {
         case .enabled:

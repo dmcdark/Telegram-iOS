@@ -4597,9 +4597,6 @@ func hideChatListContacts(context: AccountContext) {
 }
 
 func chatListItemTags(location: ChatListControllerLocation, accountPeerId: EnginePeer.Id, isPremium: Bool, peer: EnginePeer?, isUnread: Bool, isMuted: Bool, isContact: Bool, hasUnseenMentions: Bool, chatListFilters: [ChatListFilter]?) -> [ChatListItemContent.Tag] {
-    if !isPremium {
-        return []
-    }
     if case .chatList = location {
     } else {
         return []
