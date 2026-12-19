@@ -1102,10 +1102,10 @@ struct ChatListFiltersState: Codable, Equatable {
 
     var displayedFilters: [ChatListFilter] {
         return self.filters.map { filter in
-            guard case let .filter(id, title, emoticon, data) = filter else {
+            guard case let .filter(id, title, emoticon, originalData) = filter else {
                 return filter
             }
-            var data = data
+            var data = originalData
             if let color = self.localTagColors[String(id)] {
                 data.color = color < 0 ? nil : PeerNameColor(rawValue: color)
             } else if self.localDisplayTags == true && data.color == nil {
@@ -1134,9 +1134,9 @@ struct ChatListFiltersState: Codable, Equatable {
             if previous[id] != data.color {
                 self.localTagColors[String(id)] = data.color?.rawValue ?? -1
             }
-            var data = data
-            data.color = synced[id]
-            result.append(.filter(id: id, title: title, emoticon: emoticon, data: data))
+            var syncedData = data
+            syncedData.color = synced[id]
+            result.append(.filter(id: id, title: title, emoticon: emoticon, data: syncedData))
         }
         self.filters = result
     }
