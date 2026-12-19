@@ -3,6 +3,24 @@
 Guidance for coding agents working in this repository. The project guide is [`CLAUDE.md`](CLAUDE.md): how to build,
 which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of each subsystem. Read it first.
 
+## 20. Preserve local customizations during upstream updates
+
+Before integrating upstream changes, identify existing
+local customizations and their intended behavior.
+
+- Preserve all existing local features unless I explicitly
+  authorize their removal.
+- Check for upstream changes that silently override local
+  behavior, including changes without Git conflicts.
+- Adapt local modifications to the updated upstream
+  architecture and APIs.
+- Verify each affected customization independently.
+- Report removed, incompatible, or unverified features.
+- Do not restore obsolete implementations when upstream
+  already provides equivalent functionality.
+- Obtain approval before resolving conflicts that require
+  a material change in behavior.
+
 ## Visual features and animations: judge them from recorded frames
 
 A green build and passing unit tests say nothing about how a change looks or moves. For any visual change, and always
