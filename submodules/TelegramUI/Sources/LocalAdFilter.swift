@@ -1,0 +1,117 @@
+import Foundation
+import Postbox
+import TelegramCore
+
+enum LocalAdFilter {
+    private static let accounts: Set<String> = ["tg78", "df78", "kf78"]
+    private static let keywords = [
+        ["百家乐", "百家樂"], ["捕鱼返水", "捕魚返水"], ["加拿大28"],
+        ["六合彩"], ["满赔率", "滿賠率"], ["放心赢", "放心贏"]
+    ]
+
+    private static func isKnownLink(_ link: String) -> Bool {
+        guard link.contains("78") else {
+            return false
+        }
+        let value = link.lowercased()
+        if value.hasPrefix("@") {
+            return accounts.contains(String(value.dropFirst()))
+        }
+        let url = value.contains("://") ? value : "https://" + value
+        guard let components = URLComponents(string: url), let host = components.host else {
+            return false
+        }
+        if host == "78.com" || host.hasSuffix(".78.com") {
+            return true
+        }
+        if host == "t.me" || host == "telegram.me" || host == "www.t.me" {
+            if let name = components.path.split(separator: "/").first {
+                return accounts.contains(String(name))
+            }
+        } else if components.scheme == "tg", host == "resolve", let name = components.queryItems?.first(where: { $0.name == "domain" })?.value {
+            return accounts.contains(name)
+        }
+        return false
+    }
+
+    static func shouldHide(_ original: Message) -> Bool {
+        guard let channel = original.peers[original.id.peerId] as? TelegramChannel, case .broadcast = channel.info else {
+            return false
+        }
+        let message = original.withAppliedEphemeralReplacementMessage()
+        var text = message.text
+        var hasLink = false
+        for attribute in message.attributes {
+            if let entities = attribute as? TextEntitiesMessageAttribute {
+                for entity in entities.entities {
+                    switch entity.type {
+                    case let .TextUrl(url):
+                        if isKnownLink(url) {
+                            return true
+                        }
+                        hasLink = true
+                    case .Url, .Mention:
+                        if entity.range.lowerBound >= 0, entity.range.upperBound <= message.text.utf16.count,
+                           let range = Range(NSRange(entity.range), in: message.text), isKnownLink(String(message.text[range])) {
+                            return true
+                        }
+                        hasLink = true
+                    default:
+                        break
+                    }
+                }
+            } else if let markup = attribute as? ReplyMarkupMessageAttribute {
+                for row in markup.rows {
+                    for button in row.buttons {
+                        text += "\n" + button.title
+                        switch button.action {
+                        case let .url(url), let .urlAuth(url, _), let .openWebView(url, _):
+                            if isKnownLink(url) {
+                                return true
+                            }
+                            hasLink = true
+                        default:
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        // Captions and button labels can contain plain text without a URL entity.
+        if text.contains("78") {
+            let lower = text.lowercased()
+            if lower.range(of: #"(?<![a-z0-9_-])78\.com(?![a-z0-9_-]|\.[a-z0-9])"#, options: .regularExpression) != nil {
+                return true
+            }
+            for name in accounts where lower.contains(name) {
+                if lower.range(of: #"(?<![a-z0-9_.-])(?:@|(?:t|telegram)\.me/)"# + name + #"(?![a-z0-9_])"#, options: .regularExpression) != nil {
+                    return true
+                }
+            }
+        }
+        guard hasLink || text.contains("://") || text.contains("t.me/") else {
+            return false
+        }
+        return keywords.lazy.filter { variants in
+            variants.contains { text.contains($0) }
+        }.prefix(2).count == 2
+    }
+
+    static func visibleEntries(_ entries: [MessageHistoryEntry]) -> [MessageHistoryEntry] {
+        var hiddenIds = Set<MessageId>()
+        var hiddenAlbums = Set<Int64>()
+        for entry in entries where shouldHide(entry.message) {
+            hiddenIds.insert(entry.message.id)
+            if let key = entry.message.groupingKey {
+                hiddenAlbums.insert(key)
+            }
+        }
+        guard !hiddenIds.isEmpty else {
+            return entries
+        }
+        return entries.filter { entry in
+            !hiddenIds.contains(entry.message.id) && !(entry.message.groupingKey.map(hiddenAlbums.contains) ?? false)
+        }
+    }
+}

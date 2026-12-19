@@ -2423,7 +2423,10 @@ extension ChatControllerImpl {
                         // until the pinned list has answered: the stored message if there is one, else a skeleton.
                         // Only channels have CachedChannelData. (Not `state.renderedPeer`: it can arrive after this
                         // closure's last run, and renderedPeer is not one of its inputs.)
-                        let cachedPinnedMessageId = (cachedData as? CachedChannelData)?.pinnedMessageId
+                        var cachedPinnedMessageId = (cachedData as? CachedChannelData)?.pinnedMessageId
+                        if let id = cachedPinnedMessageId, let message = messages[id], LocalAdFilter.shouldHide(message) {
+                            cachedPinnedMessageId = nil
+                        }
                         let listResolution: ChatPinnedListResolution
                         switch topPinnedMessage {
                         case .unresolved:

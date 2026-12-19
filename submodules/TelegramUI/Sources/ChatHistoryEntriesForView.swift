@@ -169,7 +169,13 @@ func chatHistoryEntriesForView(
     }
     
     var count = 0
-    loop: for entry in view.entries {
+    let visibleEntries: [MessageHistoryEntry]
+    if case .peer = location {
+        visibleEntries = LocalAdFilter.visibleEntries(view.entries)
+    } else {
+        visibleEntries = view.entries
+    }
+    loop: for entry in visibleEntries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         var isRead = entry.isRead
         

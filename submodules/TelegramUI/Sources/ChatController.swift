@@ -7327,6 +7327,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     return .single(update)
                 })
                 |> restartIfError
+                |> mapToSignal { update -> Signal<ChatHistoryViewUpdate, NoError> in
+                    // A full page of hidden pins must not displace an older visible pin.
+                    if case let .HistoryView(view, _, _, _, _, _, _) = update,
+                       !view.isLoading, view.earlierId != nil, view.entries.count >= count,
+                       LocalAdFilter.visibleEntries(view.entries).isEmpty {
+                        return pinnedHistorySignal(anchorMessageId: anchorMessageId, count: count * 2)
+                    }
+                    return .single(update)
+                }
             }
             
             struct TopMessage {
@@ -7340,12 +7349,13 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 case .Loading:
                     return nil
                 case let .HistoryView(viewValue, _, _, _, _, _, _):
-                    if let entry = viewValue.entries.last {
+                    let entries = LocalAdFilter.visibleEntries(viewValue.entries)
+                    if let entry = entries.last {
                         let index: Int
-                        if let location = entry.location {
+                        if entries.count == viewValue.entries.count, let location = entry.location {
                             index = location.index
                         } else {
-                            index = viewValue.entries.count - 1
+                            index = entries.count - 1
                         }
                         
                         return TopMessage(
@@ -7376,6 +7386,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 adjustedReplyHistory = (Signal<PinnedHistory, NoError> { subscriber in
                     var referenceMessageValue: PinnedReferenceMessage?
                     var view: ChatHistoryViewUpdate?
+                    var visibleEntries: [MessageHistoryEntry] = []
                     
                     let updateState: () -> Void = {
                         guard let view = view else {
@@ -7387,9 +7398,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         }
                         
                         var messages: [PinnedHistory.PinnedMessage] = []
-                        for i in 0 ..< viewValue.entries.count {
+                        for (i, entry) in visibleEntries.enumerated() {
                             messages.append(PinnedHistory.PinnedMessage(
-                                message: viewValue.entries[i].message,
+                                message: entry.message,
                                 index: i
                             ))
                         }
@@ -7442,6 +7453,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                             viewDisposable.set((pinnedHistorySignal(anchorMessageId: referenceId, count: loadCount)
                             |> deliverOnMainQueue).startStrict(next: { next in
                                 view = next
+                                if case let .HistoryView(value, _, _, _, _, _, _) = next {
+                                    visibleEntries = LocalAdFilter.visibleEntries(value.entries)
+                                }
                                 updateState()
                             }))
                         }
@@ -7464,19 +7478,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         return PinnedHistory(messages: [], totalCount: 0, isLoading: true)
                     case let .HistoryView(viewValue, _, _, _, _, _, _):
                         var messages: [PinnedHistory.PinnedMessage] = []
-                        var totalCount = viewValue.entries.count
-                        for i in 0 ..< viewValue.entries.count {
+                        let entries = LocalAdFilter.visibleEntries(viewValue.entries)
+                        var totalCount = entries.count
+                        for (i, entry) in entries.enumerated() {
                             let index: Int
-                            if !viewValue.holeEarlier && viewValue.earlierId == nil {
+                            if entries.count != viewValue.entries.count || (!viewValue.holeEarlier && viewValue.earlierId == nil) {
                                 index = i
-                            } else if let location = viewValue.entries[i].location {
+                            } else if let location = entry.location {
                                 index = location.index
                                 totalCount = location.count
                             } else {
                                 index = i
                             }
                             messages.append(PinnedHistory.PinnedMessage(
-                                message: viewValue.entries[i].message,
+                                message: entry.message,
                                 index: index
                             ))
                         }
