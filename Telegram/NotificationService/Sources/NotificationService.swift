@@ -605,6 +605,10 @@ private struct NotificationContent: CustomStringConvertible {
         return intent
     }
 
+    var hasAlert: Bool {
+        return self.title?.isEmpty == false || self.subtitle?.isEmpty == false || self.body?.isEmpty == false
+    }
+
     func generate() -> UNNotificationContent {
         var content = UNMutableNotificationContent()
         
@@ -772,6 +776,18 @@ private final class NotificationServiceHandler {
         //debug_linker_fail_test()
         self.queue = queue
 
+        guard var encryptedPayload = payload["p"] as? String else {
+            return nil
+        }
+        encryptedPayload = encryptedPayload.replacingOccurrences(of: "-", with: "+")
+        encryptedPayload = encryptedPayload.replacingOccurrences(of: "_", with: "/")
+        while encryptedPayload.count % 4 != 0 {
+            encryptedPayload.append("=")
+        }
+        guard let payloadData = Data(base64Encoded: encryptedPayload) else {
+            return nil
+        }
+
         // In the extension, database BEGIN/COMMIT/step failures must crash (the system then
         // falls back to displaying the unmodified push) instead of failing silently: silent
         // failures under cross-process lock contention produce non-atomic writes and pin the
@@ -790,7 +806,11 @@ private final class NotificationServiceHandler {
         let languagesCategory = "ios"
 
         let appGroupName = "group.\(baseAppBundleId)"
-        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
+        do {
+            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .appExtension))
+        } catch {
+            return nil
+        }
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
 
         guard let appGroupUrl = maybeAppGroupUrl else {
@@ -868,20 +888,6 @@ private final class NotificationServiceHandler {
 
         Logger.shared.log("NotificationService \(episode)", "Begin processing payload")
 
-        guard var encryptedPayload = payload["p"] as? String else {
-            Logger.shared.log("NotificationService \(episode)", "Invalid payload 1")
-            return nil
-        }
-        encryptedPayload = encryptedPayload.replacingOccurrences(of: "-", with: "+")
-        encryptedPayload = encryptedPayload.replacingOccurrences(of: "_", with: "/")
-        while encryptedPayload.count % 4 != 0 {
-            encryptedPayload.append("=")
-        }
-        guard let payloadData = Data(base64Encoded: encryptedPayload) else {
-            Logger.shared.log("NotificationService \(episode)", "Invalid payload 2")
-            return nil
-        }
-
         let _ = (combineLatest(queue: self.queue,
             self.accountManager.accountRecords(),
             self.accountManager.sharedData(keys: [
@@ -932,8 +938,6 @@ private final class NotificationServiceHandler {
             guard let strongSelf = self, let recordId = recordId else {
                 Logger.shared.log("NotificationService \(episode)", "Couldn't find a matching decryption key")
 
-                let content = NotificationContent(isLockedMessage: nil)
-                updateCurrentContent(content)
                 completed()
 
                 return
@@ -954,8 +958,6 @@ private final class NotificationServiceHandler {
                 guard let stateManager = stateManager else {
                     Logger.shared.log("NotificationService \(episode)", "Didn't receive stateManager")
 
-                    let content = NotificationContent(isLockedMessage: nil)
-                    updateCurrentContent(content)
                     completed()
                     return
                 }
@@ -985,8 +987,6 @@ private final class NotificationServiceHandler {
                     recipientAccountName
                 ) |> deliverOn(strongSelf.queue)).start(next: { notificationsKey, notificationSoundList, recipientAccountName in
                     guard let strongSelf = self else {
-                        let content = NotificationContent(isLockedMessage: nil)
-                        updateCurrentContent(content)
                         completed()
 
                         return
@@ -994,8 +994,6 @@ private final class NotificationServiceHandler {
                     guard let notificationsKey = notificationsKey else {
                         Logger.shared.log("NotificationService \(episode)", "Didn't receive decryption key")
 
-                        let content = NotificationContent(isLockedMessage: nil)
-                        updateCurrentContent(content)
                         completed()
 
                         return
@@ -1003,8 +1001,6 @@ private final class NotificationServiceHandler {
                     guard let decryptedPayload = decryptedNotificationPayload(key: notificationsKey, data: payloadData) else {
                         Logger.shared.log("NotificationService \(episode)", "Couldn't decrypt payload")
 
-                        let content = NotificationContent(isLockedMessage: nil)
-                        updateCurrentContent(content)
                         completed()
 
                         return
@@ -1012,8 +1008,6 @@ private final class NotificationServiceHandler {
                     guard let payloadJson = try? JSONSerialization.jsonObject(with: decryptedPayload, options: []) as? [String: Any] else {
                         Logger.shared.log("NotificationService \(episode)", "Couldn't process payload as JSON")
 
-                        let content = NotificationContent(isLockedMessage: nil)
-                        updateCurrentContent(content)
                         completed()
 
                         return
@@ -1205,8 +1199,11 @@ private final class NotificationServiceHandler {
                                 }
                             }
                         default:
-                            break
+                            completed()
+                            return
                         }
+                        // Control pushes stay silent even if their database work outlives the extension.
+                        updateCurrentContent(NotificationContent(isLockedMessage: nil))
                     } else {
                         if let aps = payloadJson["aps"] as? [String: Any], var peerId = peerId {
                             var content: NotificationContent = NotificationContent(isLockedMessage: isLockedMessage)
@@ -1227,6 +1224,11 @@ private final class NotificationServiceHandler {
                             } else if let alert = aps["alert"] as? String {
                                 content.body = alert
                             } else {
+                                completed()
+                                return
+                            }
+
+                            guard content.hasAlert else {
                                 completed()
                                 return
                             }
@@ -1390,7 +1392,9 @@ private final class NotificationServiceHandler {
                             } else {
                                 content.body = "You have a new message"
                             }
-                            updateCurrentContent(content)
+                            if content.hasAlert {
+                                updateCurrentContent(content)
+                            }
                             completed()
                             return
                         }
@@ -1532,8 +1536,6 @@ private final class NotificationServiceHandler {
                                         }
 
                                         guard let strongSelf = self, let stateManager = strongSelf.stateManager else {
-                                            let content = NotificationContent(isLockedMessage: isLockedMessage)
-                                            updateCurrentContent(content)
                                             completed()
                                             return
                                         }
@@ -1711,6 +1713,9 @@ private final class NotificationServiceHandler {
                                             var wasDisplayed = false
                                             if let messageId {
                                                 wasDisplayed = _internal_getMessageNotificationWasDisplayed(transaction: transaction, id: messageId)
+                                                if wasDisplayed {
+                                                    updateCurrentContent(NotificationContent(isLockedMessage: nil))
+                                                }
                                             }
                                             
                                             return wasDisplayed
@@ -2061,7 +2066,7 @@ private final class NotificationServiceHandler {
 
                                 let pollWithUpdatedContent: Signal<(NotificationContent?, Message?), NoError>
                                 if interactionAuthorId != nil || messageId != nil {
-                                    pollWithUpdatedContent = stateManager.postbox.transaction { transaction -> (NotificationContent?, Message?) in
+                                    pollWithUpdatedContent = stateManager.postbox.transaction { transaction -> (NotificationContent, Message?) in
                                         var content = initialContent
                                         
                                         if let interactionAuthorId = interactionAuthorId {
@@ -2099,6 +2104,7 @@ private final class NotificationServiceHandler {
                                                             if maxIncomingReadId >= messageId.id {
                                                                 Logger.shared.log("NotificationService \(episode)", "maxIncomingReadId: \(maxIncomingReadId), messageId: \(messageId.id), skipping")
                                                                 content = NotificationContent(isLockedMessage: nil)
+                                                                updateCurrentContent(content)
                                                             } else {
                                                                 Logger.shared.log("NotificationService \(episode)", "maxIncomingReadId: \(maxIncomingReadId), messageId: \(messageId.id), not skipping")
                                                             }
@@ -2114,7 +2120,7 @@ private final class NotificationServiceHandler {
                                     }
                                     |> then(
                                         pollSignal
-                                        |> map { _ -> (NotificationContent?, Message?) in }
+                                        |> map { _ -> (NotificationContent, Message?) in }
                                     )
                                     |> takeLast
                                     |> mapToSignal { content, _ -> Signal<(NotificationContent?, Message?), NoError> in
@@ -2126,10 +2132,12 @@ private final class NotificationServiceHandler {
                                             if !isReaction, let message = storedMessage, !message.flags.contains(.Incoming), !message.flags.contains(.WasScheduled),
                                                let channel = transaction.getPeer(message.id.peerId) as? TelegramChannel, case .broadcast = channel.info {
                                                 Logger.shared.log("NotificationService \(episode)", "Skipping notification for an outgoing channel post")
+                                                updateCurrentContent(NotificationContent(isLockedMessage: nil))
                                                 return (nil, nil)
                                             }
 
-                                            if let message = storedMessage, !message.containsSecretMedia, !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
+                                            // An already-read message must not regain a body from custom emoji.
+                                            if content.hasAlert, let message = storedMessage, !message.containsSecretMedia, !message.attributes.contains(where: { $0 is MediaSpoilerMessageAttribute }) {
                                                 if enableInlineEmoji, let author = message.author {
                                                     let authorTitle = author.debugDisplayTitle
                                                     var needsPrefix = false
@@ -2210,8 +2218,6 @@ private final class NotificationServiceHandler {
 
                                     queue.async {
                                         guard let strongSelf = self, let stateManager = strongSelf.stateManager else {
-                                            let content = NotificationContent(isLockedMessage: isReaction ? isLockedMessage : isLockedStoryMessage)
-                                            updateCurrentContent(content)
                                             completed()
                                             return
                                         }
@@ -2378,7 +2384,11 @@ private final class NotificationServiceHandler {
                                             wasDisplayed = .single(false)
                                         } else {
                                             wasDisplayed = stateManager.postbox.transaction { transaction -> Bool in
-                                                return _internal_getStoryNotificationWasDisplayed(transaction: transaction, id: StoryId(peerId: peerId, id: storyId))
+                                                let wasDisplayed = _internal_getStoryNotificationWasDisplayed(transaction: transaction, id: StoryId(peerId: peerId, id: storyId))
+                                                if wasDisplayed {
+                                                    updateCurrentContent(NotificationContent(isLockedMessage: nil))
+                                                }
+                                                return wasDisplayed
                                             }
                                         }
 
@@ -2656,9 +2666,6 @@ private final class NotificationServiceHandler {
                             })
                         }
                     } else {
-                        let content = NotificationContent(isLockedMessage: nil)
-                        updateCurrentContent(content)
-
                         completed()
                     }
                 }))
@@ -2681,82 +2688,76 @@ private final class BoxedNotificationServiceHandler {
     }
 }
 
+// No update means processing failed. An explicitly empty update means the push was filtered.
+final class NotificationDelivery {
+    private let content: Atomic<() -> UNNotificationContent>
+    private let handler: Atomic<((UNNotificationContent) -> Void)?>
+
+    init(original: UNNotificationContent, handler: @escaping (UNNotificationContent) -> Void) {
+        self.content = Atomic(value: { original })
+        self.handler = Atomic(value: handler)
+    }
+
+    func update(_ generate: @escaping () -> UNNotificationContent) {
+        let _ = self.content.swap(generate)
+    }
+
+    func finish() {
+        guard let handler = self.handler.swap(nil) else {
+            return
+        }
+        let generate = self.content.with { $0 }
+        handler(generate())
+    }
+}
+
 @available(iOSApplicationExtension 10.0, iOS 10.0, *)
 @objc(NotificationService)
 final class NotificationService: UNNotificationServiceExtension {
-    private var impl: QueueLocalObject<BoxedNotificationServiceHandler>?
+    private let current = Atomic<(delivery: NotificationDelivery, impl: QueueLocalObject<BoxedNotificationServiceHandler>?)?>(value: nil)
 
-    private var initialContent: UNNotificationContent?
-    private let content = Atomic<NotificationContent?>(value: nil)
-    private var contentHandler: ((UNNotificationContent) -> Void)?
-    private var episode: String?
-    
-    override init() {
-        super.init()
-    }
-    
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         let episode = String(UInt32.random(in: 0 ..< UInt32.max), radix: 16)
-        self.episode = episode
-        
-        self.initialContent = request.content
-        self.contentHandler = contentHandler
+        let delivery = NotificationDelivery(original: request.content, handler: contentHandler)
+        self.current.swap((delivery, nil))?.delivery.finish()
 
-        self.impl = nil
-
-        let content = self.content
-
-        self.impl = QueueLocalObject(queue: queue, generate: { [weak self] in
-            return BoxedNotificationServiceHandler(value: NotificationServiceHandler(
+        let impl = QueueLocalObject(queue: queue, generate: { [weak self] in
+            let completed: () -> Void = { [weak self] in
+                let _ = self?.current.modify { current in
+                    return current?.delivery === delivery ? nil : current
+                }
+                delivery.finish()
+            }
+            let handler = NotificationServiceHandler(
                 queue: queue,
                 episode: episode,
                 updateCurrentContent: { value in
-                    let _ = content.swap(value)
+                    delivery.update { value.generate() }
                 },
                 completed: {
-                    guard let strongSelf = self else {
-                        return
-                    }
-                    strongSelf.impl = nil
-
-                    if let contentHandler = strongSelf.contentHandler {
-                        Logger.shared.log("NotificationService \(episode)", "Complete handling notification")
-                        
-                        strongSelf.contentHandler = nil
-                        
-                        if let content = content.with({ $0 }) {
-                            contentHandler(content.generate())
-                        } else if let initialContent = strongSelf.initialContent {
-                            contentHandler(initialContent)
-                        }
-                    } else {
-                        Logger.shared.log("NotificationService \(episode)", "Attempted to repeatedly complete handling notification")
-                    }
+                    Logger.shared.log("NotificationService \(episode)", "Complete handling notification")
+                    completed()
                 },
                 requestIdentifier: request.identifier,
                 payload: request.content.userInfo
-            ))
+            )
+            if handler == nil {
+                completed()
+            }
+            return BoxedNotificationServiceHandler(value: handler)
         })
+        // Initialization can finish before the queue-local object is returned.
+        let _ = self.current.modify { current in
+            return current?.delivery === delivery ? (delivery, impl) : current
+        }
     }
-    
+
     override func serviceExtensionTimeWillExpire() {
         // Releasing impl deallocates the handler on its queue, which disposes the in-flight
         // poll (getDifference/state replay) and drops the keep-alive network connection.
         // Without this, that work keeps running after the system takes back control and
         // continues to consume CPU for as long as the extension process stays alive.
-        self.impl = nil
-
-        if let contentHandler = self.contentHandler {
-            self.contentHandler = nil
-            
-            Logger.shared.log("NotificationService \(self.episode ?? "???")", "Completing due to serviceExtensionTimeWillExpire")
-            
-            if let content = self.content.with({ $0 }) {
-                contentHandler(content.generate())
-            } else if let initialContent = self.initialContent {
-                contentHandler(initialContent)
-            }
-        }
+        self.current.swap(nil)?.delivery.finish()
     }
 }
 
