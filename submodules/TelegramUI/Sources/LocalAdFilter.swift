@@ -1,5 +1,4 @@
 import Foundation
-import Postbox
 import TelegramCore
 
 enum LocalAdFilter {
@@ -34,7 +33,7 @@ enum LocalAdFilter {
         return false
     }
 
-    static func shouldHide(_ original: Message) -> Bool {
+    static func shouldHide(_ original: EngineRawMessage) -> Bool {
         guard let channel = original.peers[original.id.peerId] as? TelegramChannel, case .broadcast = channel.info else {
             return false
         }
@@ -70,6 +69,11 @@ enum LocalAdFilter {
                                 return true
                             }
                             hasLink = true
+                        case let .copyText(payload):
+                            if isKnownLink(payload) {
+                                return true
+                            }
+                            text += "\n" + payload
                         default:
                             break
                         }
@@ -90,7 +94,7 @@ enum LocalAdFilter {
                 }
             }
         }
-        guard hasLink || text.contains("://") || text.contains("t.me/") else {
+        guard hasLink || text.contains("://") || (text.contains("/") && text.range(of: #"(?i)(?<![a-z0-9_.-])(?:t|telegram)\.me/[a-z0-9_+]"#, options: .regularExpression) != nil) else {
             return false
         }
         return keywords.lazy.filter { variants in
@@ -98,8 +102,8 @@ enum LocalAdFilter {
         }.prefix(2).count == 2
     }
 
-    static func visibleEntries(_ entries: [MessageHistoryEntry]) -> [MessageHistoryEntry] {
-        var hiddenIds = Set<MessageId>()
+    static func visibleEntries(_ entries: [EngineRawMessageHistoryEntry]) -> [EngineRawMessageHistoryEntry] {
+        var hiddenIds = Set<EngineMessage.Id>()
         var hiddenAlbums = Set<Int64>()
         for entry in entries where shouldHide(entry.message) {
             hiddenIds.insert(entry.message.id)
