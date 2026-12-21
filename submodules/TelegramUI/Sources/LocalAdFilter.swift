@@ -2,17 +2,18 @@ import Foundation
 import TelegramCore
 
 enum LocalAdFilter {
-    private static let accounts: Set<String> = ["tg78", "df78", "kf78"]
+    private static let accounts: Set<String> = ["tg78", "df78", "kf78", "kf3v", "tg3v", "jufuylbot"]
+    private static let domains = ["78.com", "3v.com", "3v33.com"]
     private static let keywords = [
         ["百家乐", "百家樂"], ["捕鱼返水", "捕魚返水"], ["加拿大28"],
         ["六合彩"], ["满赔率", "滿賠率"], ["放心赢", "放心贏"]
     ]
 
     private static func isKnownLink(_ link: String) -> Bool {
-        guard link.contains("78") else {
+        let value = link.lowercased()
+        guard value.contains("78") || value.contains("3v") || value.contains("jufuylbot") else {
             return false
         }
-        let value = link.lowercased()
         if value.hasPrefix("@") {
             return accounts.contains(String(value.dropFirst()))
         }
@@ -20,7 +21,7 @@ enum LocalAdFilter {
         guard let components = URLComponents(string: url), let host = components.host else {
             return false
         }
-        if host == "78.com" || host.hasSuffix(".78.com") {
+        if domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
             return true
         }
         if host == "t.me" || host == "telegram.me" || host == "www.t.me" {
@@ -83,10 +84,13 @@ enum LocalAdFilter {
         }
 
         // Captions and button labels can contain plain text without a URL entity.
-        if text.contains("78") {
+        if text.contains("78") || text.contains("3v") || text.contains("3V") || text.contains("j") || text.contains("J") {
             let lower = text.lowercased()
-            if lower.range(of: #"(?<![a-z0-9_-])78\.com(?![a-z0-9_-]|\.[a-z0-9])"#, options: .regularExpression) != nil {
-                return true
+            for domain in domains where lower.contains(domain) {
+                let pattern = #"(?<![a-z0-9_-])"# + NSRegularExpression.escapedPattern(for: domain) + #"(?![a-z0-9_-]|\.[a-z0-9])"#
+                if lower.range(of: pattern, options: .regularExpression) != nil {
+                    return true
+                }
             }
             for name in accounts where lower.contains(name) {
                 if lower.range(of: #"(?<![a-z0-9_.-])(?:@|(?:t|telegram)\.me/)"# + name + #"(?![a-z0-9_])"#, options: .regularExpression) != nil {
