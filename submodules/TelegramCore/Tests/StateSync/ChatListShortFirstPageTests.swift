@@ -73,6 +73,32 @@ final class ChatListShortFirstPageTests: StateSyncTestCase {
         XCTAssertFalse(list.isLoading)
     }
 
+    func testBroadcastPreviewSkipsHiddenPostsAndResumesAtNextNews() {
+        self.seedRootChats()
+        let channelId = StateSyncFixture.channelPeerId(301)
+        self.fixture.seedPeers([StateSyncFixture.makeChannel(id: channelId, accessHash: 301, title: "News")])
+        self.fixture.transaction { transaction -> Void in
+            transaction.updatePeerChatListInclusion(channelId, inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: nil, minTimestamp: nil))
+        }
+        func post(_ id: Int32, _ text: String) {
+            self.fixture.storeMessage(peerId: channelId, id: id, timestamp: self.baseDate + id, authorId: channelId, text: text)
+        }
+        func preview() -> [EngineMessage]? {
+            return self.screenWindow()?.items.first(where: { $0.renderedPeer.peerId == channelId })?.messages
+        }
+
+        post(1, "78.com")
+        XCTAssertEqual(preview()?.count, 0)
+        post(2, "News")
+        post(3, "3V.COM")
+        post(4, "@tg78")
+        let messages = preview()
+        XCTAssertEqual(messages?.first?.text, "News")
+        XCTAssertEqual(messages?.first?.timestamp, self.baseDate + 2)
+        post(5, "Update")
+        XCTAssertEqual(preview()?.first?.text, "Update")
+    }
+
     private func shownPeerIds(_ list: EngineChatList) -> Set<PeerId> {
         return Set(list.items.map { $0.renderedPeer.peerId })
     }

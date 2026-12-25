@@ -1653,12 +1653,7 @@ struct ChatListViewState {
                         isRemovedFromTotalUnreadCount = false
                     }
                     
-                    var renderedMessages: [Message] = []
-                    if let messageIndex = messageIndex {
-                        if let messageGroup = postbox.messageHistoryTable.getMessageGroup(at: messageIndex, limit: 10) {
-                            renderedMessages.append(contentsOf: messageGroup.compactMap(postbox.renderIntermediateMessage))
-                        }
-                    }
+                    var renderedMessages = postbox.chatListPreviewMessages(at: messageIndex)
                     
                     var isThreadBased = false
                     var threadsArePeers = false

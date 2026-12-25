@@ -1,7 +1,6 @@
 import Foundation
-import TelegramCore
 
-enum LocalAdFilter {
+public enum LocalAdFilter {
     private static let accounts: Set<String> = ["tg78", "df78", "kf78", "kf3v", "tg3v", "jufuylbot"]
     private static let domains = ["78.com", "3v.com", "3v33.com"]
     private static let keywords = [
@@ -34,7 +33,7 @@ enum LocalAdFilter {
         return false
     }
 
-    static func shouldHide(_ original: EngineRawMessage) -> Bool {
+    public static func shouldHide(_ original: EngineRawMessage) -> Bool {
         guard let channel = original.peers[original.id.peerId] as? TelegramChannel, case .broadcast = channel.info else {
             return false
         }
@@ -106,7 +105,7 @@ enum LocalAdFilter {
         }.prefix(2).count == 2
     }
 
-    static func visibleEntries(_ entries: [EngineRawMessageHistoryEntry]) -> [EngineRawMessageHistoryEntry] {
+    public static func visibleEntries(_ entries: [EngineRawMessageHistoryEntry]) -> [EngineRawMessageHistoryEntry] {
         var hiddenIds = Set<EngineMessage.Id>()
         var hiddenAlbums = Set<Int64>()
         for entry in entries where shouldHide(entry.message) {

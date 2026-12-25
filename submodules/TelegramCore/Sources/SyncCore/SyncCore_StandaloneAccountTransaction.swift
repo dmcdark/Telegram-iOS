@@ -217,6 +217,7 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
             }
             return false
         },
+        hideChatListPreview: LocalAdFilter.shouldHide,
         isPeerUpgradeMessage: { message in
             for media in message.media {
                 if let action = media as? TelegramMediaAction {

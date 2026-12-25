@@ -1,5 +1,35 @@
 import Foundation
 
+extension PostboxImpl {
+    func chatListPreviewMessages(at index: MessageIndex?) -> [Message] {
+        guard var cursor = index else {
+            return []
+        }
+        // Keep the real list index and read state. Only the displayed album changes.
+        // Bound the work on the database queue for channels full of hidden posts.
+        for _ in 0 ..< 20 {
+            guard let group = self.messageHistoryTable.getMessageGroup(at: cursor, limit: 10), let first = group.first else {
+                return []
+            }
+            let messages = group.map(self.renderIntermediateMessage)
+            if !messages.contains(where: self.seedConfiguration.hideChatListPreview) {
+                return messages
+            }
+            let id = first.index.id
+            guard let previous = self.messageHistoryTable.fetch(
+                peerId: id.peerId, namespace: id.namespace, tag: nil, customTag: nil, threadId: nil,
+                from: first.index, includeFrom: false,
+                to: .absoluteLowerBound().withPeerId(id.peerId).withNamespace(id.namespace),
+                ignoreMessagesInTimestampRange: nil, ignoreMessageIds: Set(), limit: 1
+            ).first, previous.index < first.index else {
+                return []
+            }
+            cursor = previous.index
+        }
+        return []
+    }
+}
+
 /// What a chat list's (or thread index's) entries carry beside their messages.
 public struct ChatListEntrySummaryComponents: Equatable {
     /// The counter kinds each entry carries (`messageCounters`): the chat's keys in a chat list, the thread's in a thread
@@ -683,7 +713,8 @@ final class MutableChatListView {
                             renderedPeers.append(ChatListGroupReferencePeer(peer: renderedPeer, isUnread: isUnread))
                             
                             if foundIndices.count == 1 && message == nil {
-                                message = postbox.messageHistoryTable.getMessage(messageIndex).flatMap({ postbox.messageHistoryTable.renderMessage($0, peerTable: postbox.peerTable, threadIndexTable: postbox.messageHistoryThreadIndexTable, storyTable: postbox.storyTable) })
+                                let preview = postbox.chatListPreviewMessages(at: messageIndex)
+                                message = preview.first(where: { $0.id == messageIndex.id }) ?? preview.last
                             }
                         }
                     }
@@ -866,13 +897,7 @@ final class MutableChatListView {
     private func renderEntry(_ entry: MutableChatListEntry, postbox: PostboxImpl) -> MutableChatListEntry? {
         switch entry {
         case let .IntermediateMessageEntry(index, messageIndex):
-            var renderedMessages: [Message] = []
-            
-            if let messageIndex = messageIndex {
-                if let messageGroup = postbox.messageHistoryTable.getMessageGroup(at: messageIndex, limit: 10) {
-                    renderedMessages.append(contentsOf: messageGroup.compactMap(postbox.renderIntermediateMessage))
-                }
-            }
+            let renderedMessages = postbox.chatListPreviewMessages(at: messageIndex)
             var peers = SimpleDictionary<PeerId, Peer>()
             var notificationSettings: PeerNotificationSettings?
             var presence: PeerPresence?
