@@ -82,6 +82,14 @@ public enum LocalAdFilter {
             }
         }
 
+        if text.contains("枫叶机场") || text.contains("楓葉機場") {
+            let hasAdTag = text.range(of: #"(?i)#ad(?![\p{L}\p{N}_])"#, options: .regularExpression) != nil
+            let hasOffer = text.range(of: #"(?i)1\s*元\s*100\s*g(?![a-z0-9])"#, options: .regularExpression) != nil
+            if hasAdTag || (hasOffer && (text.contains("返佣") || text.contains("返傭"))) {
+                return true
+            }
+        }
+
         // Captions and button labels can contain plain text without a URL entity.
         if text.contains("78") || text.contains("3v") || text.contains("3V") || text.contains("j") || text.contains("J") {
             let lower = text.lowercased()

@@ -92,11 +92,14 @@ final class ChatListShortFirstPageTests: StateSyncTestCase {
         post(2, "News")
         post(3, "3V.COM")
         post(4, "@tg78")
+        post(5, "🍁枫叶机场🍁1元100G🍁 #AD")
         let messages = preview()
         XCTAssertEqual(messages?.first?.text, "News")
         XCTAssertEqual(messages?.first?.timestamp, self.baseDate + 2)
-        post(5, "Update")
-        XCTAssertEqual(preview()?.first?.text, "Update")
+        post(6, "枫叶机场服务调整的报道")
+        XCTAssertEqual(preview()?.first?.text, "枫叶机场服务调整的报道")
+        post(7, "楓葉機場 1 元 100 g，循環返傭")
+        XCTAssertEqual(preview()?.first?.text, "枫叶机场服务调整的报道")
     }
 
     private func shownPeerIds(_ list: EngineChatList) -> Set<PeerId> {
